@@ -413,6 +413,126 @@ def _sb_post(path, rows):
         return False
 
 
+FEEDBACK_MSK = 120
+
+
+def _fb_rest(path, method="GET", body=None, prefer=None):
+    """REST к Supabase сервисным ключом (отзывы и служебные данные)."""
+    if not SB_URL:
+        return None
+    sec = os.environ.get("SUPABASE_SECRET") or ""
+    if not sec:
+        return None
+    headers = {"apikey": sec, "Authorization": "Bearer " + sec, "User-Agent": "pravomin-bot"}
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    if prefer:
+        headers["Prefer"] = prefer
+    try:
+        req = urllib.request.Request(SB_URL + path, data=data, headers=headers, method=method)
+        raw = urllib.request.urlopen(req, timeout=25, context=CTX).read().decode("utf-8", "replace")
+        if not raw:
+            return True
+        try:
+            return json.loads(raw)
+        except Exception:
+            return True
+    except Exception:
+        return None
+
+
+def _gh_issue(method, path, payload=None):
+    tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
+    repo = os.environ.get("GH_REPO") or os.environ.get("GITHUB_REPOSITORY") or ""
+    if not tok or not repo:
+        return None
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/%s/%s" % (repo, path),
+            data=json.dumps(payload, ensure_ascii=False).encode() if payload else None,
+            headers={"Authorization": "Bearer " + tok,
+                     "Accept": "application/vnd.github+json",
+                     "User-Agent": "pravomin-bot",
+                     "Content-Type": "application/json"},
+            method=method)
+        raw = urllib.request.urlopen(req, timeout=25, context=CTX).read().decode()
+        return json.loads(raw) if raw else True
+    except Exception:
+        return None
+
+
+FB_KIND = {"question": "вопрос", "change": "предложение", "disagree": "несогласие с ответом"}
+
+
+def _fb_issue_body(r):
+    lines = ["**Тип:** " + FB_KIND.get(r.get("kind"), "отзыв")]
+    if r.get("question_id"):
+        lines += ["**Вопрос:** " + str(r.get("question_id") or "") + " — " + str(r.get("question_text") or ""),
+                  "**Выбранный ответ:** " + str(r.get("selected") or "—"),
+                  "**Верный ответ:** " + str(r.get("correct") or "—")]
+    lines += ["", "**Текст отзыва:**", "", str(r.get("text") or ""), "",
+              "_Автор скрыт — данные хранятся в Supabase. Отзыв из приложения._"]
+    return "\n".join(lines)
+
+
+def feedback_sync():
+    if not SB_URL or not (os.environ.get("SUPABASE_SECRET") or ""):
+        return
+    # новые отзывы -> обезличенные GitHub issues
+    rows = _fb_rest("/rest/v1/feedback?select=id,kind,text,question_id,question_text,selected,correct"
+                    "&status=eq.new&order=created_at.asc&limit=5")
+    for r in rows if isinstance(rows, list) else []:
+        title = "[отзыв] " + FB_KIND.get(r.get("kind"), "отзыв")
+        if r.get("question_id"):
+            title += " · " + str(r["question_id"])
+        num = _gh_issue("POST", "issues", {"title": title, "body": _fb_issue_body(r)})
+        if isinstance(num, dict) and num.get("number"):
+            _fb_rest("/rest/v1/feedback?id=eq.%s" % r["id"], method="PATCH",
+                     body={"status": "triage", "issue_number": num["number"]},
+                     prefer="return=minimal")
+    # исправленные/отклонённые -> уведомить автора и закрыть issue
+    rows = _fb_rest("/rest/v1/feedback?select=id,uid,status,version,issue_number"
+                    "&status=in.(fixed,rejected)&notified=eq.false&limit=5")
+    for r in rows if isinstance(rows, list) else []:
+        ver = r.get("version") or APP_VERSION
+        if r.get("status") == "fixed":
+            text = ("✅ <b>Спасибо за отзыв!</b>\n\nМы проверили и исправили в версии %s. "
+                    "Спасибо, что помогаешь делать тренажёр точнее." % ver)
+            issue_note = "Исправлено в v%s. Спасибо за репорт!" % ver
+        else:
+            text = ("🙏 <b>Спасибо за отзыв!</b>\n\nМы проверили: ответ в банке соответствует "
+                    "действующей редакции документа. Если кажется иначе — напиши ещё, разберёмся.")
+            issue_note = "Проверено: ответ соответствует действующей редакции документа."
+        try:
+            uid = int(r.get("uid") or 0)
+        except Exception:
+            uid = 0
+        if uid:
+            try:
+                tg_send(uid, text)
+            except Exception:
+                pass
+        num = r.get("issue_number")
+        if num:
+            _gh_issue("POST", "issues/%s/comments" % num, {"body": issue_note})
+            _gh_issue("PATCH", "issues/%s" % num, {"state": "closed"})
+        _fb_rest("/rest/v1/feedback?id=eq.%s" % r["id"], method="PATCH",
+                 body={"notified": True,
+                       "resolved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+                 prefer="return=minimal")
+
+
+def feedback_loop():
+    while True:
+        try:
+            feedback_sync()
+        except Exception:
+            traceback.print_exc()
+        time.sleep(FEEDBACK_MSK)
+
+
 SUPPORT_TIERS = (25, 50, 100)
 
 
@@ -1042,6 +1162,7 @@ def poll_loop():
             pass
     threading.Thread(target=reminder_loop, daemon=True).start()
     threading.Thread(target=sync_loop, daemon=True).start()
+    threading.Thread(target=feedback_loop, daemon=True).start()
     print("bot polling started pid=%d (reminders on)" % os.getpid(), flush=True)
     backoff = 2
     while True:
@@ -1096,6 +1217,7 @@ def webhook_server(port, path):
 
     threading.Thread(target=reminder_loop, daemon=True).start()
     threading.Thread(target=sync_loop, daemon=True).start()
+    threading.Thread(target=feedback_loop, daemon=True).start()
     print("webhook listening on 127.0.0.1:%d%s" % (port, path), flush=True)
     HTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
