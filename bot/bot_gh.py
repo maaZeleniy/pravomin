@@ -602,6 +602,12 @@ def publish_global():
 def sync_loop():
     global SYNC_TICK
     time.sleep(12)
+    # после перезапуска сразу отдаём приложению сохранённое состояние
+    for uid in list(STATS.keys()):
+        try:
+            sync_publish(int(uid))
+        except Exception:
+            pass
     while True:
         try:
             for uid in list(SYNC_DIRTY.keys()):
