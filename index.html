@@ -4056,6 +4056,8 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07 13:13", "total": 
     for(var i=0;i<3;i++){ r[i]=Math.round(a[i]+(b[i]-a[i])*t); }
     return 'rgb('+r[0]+','+r[1]+','+r[2]+')'; }
   function rgba(c,a){ return c?('rgba('+c[0]+','+c[1]+','+c[2]+','+a+')'):null; }
+  function toHex(c){ if(!c) return null;
+    return '#'+[0,1,2].map(function(i){ var v=Math.max(0,Math.min(255,Math.round(c[i]))).toString(16); return v.length<2?'0'+v:v; }).join(''); }
 
   function applyTheme(){
     if(!tg) return;
@@ -4084,8 +4086,8 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07 13:13", "total": 
     r.setProperty('--line', rgba(txt, dark?0.14:0.10));
     r.setProperty('--icon-bg', rgba(txt, dark?0.10:0.06));
     try{
-      if(tg.setHeaderColor) tg.setHeaderColor(mix(page,page,0));
-      if(tg.setBackgroundColor) tg.setBackgroundColor(mix(page,page,0));
+      if(tg.setHeaderColor) tg.setHeaderColor(toHex(page));
+      if(tg.setBackgroundColor) tg.setBackgroundColor(toHex(page));
     }catch(e){}
   }
   function tgBoot(){
