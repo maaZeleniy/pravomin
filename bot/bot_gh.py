@@ -612,6 +612,22 @@ def menu_view(uid=None):
     return text, kbd(rows)
 
 
+def start_view(uid=None):
+    """Экран /start: коротко и без списка направлений."""
+    text = ("⚖️ <b>Правовой минимум ВС РФ</b>\n\n"
+            "Тренажёр, чтобы выучить приказы и уверенно знать их.\n\n"
+            "• Разбирай вопросы по темам.\n"
+            "• Читай пояснения к ошибкам.\n"
+            "• Возвращайся к тому, что даётся сложнее.\n"
+            "• Проверяй себя экзаменом.\n\n"
+            "Жми «Открыть тренажёр» — или выбери «Меню тем», чтобы заниматься прямо в чате.")
+    rows = []
+    if MINIAPP_URL:
+        rows.append([{"text": "🎓 Открыть тренажёр", "web_app": {"url": MINIAPP_URL + "/"}}])
+    rows.append([{"text": "📚 Меню тем", "callback_data": "m"}])
+    return text, kbd(rows)
+
+
 def last_round_text(st):
     rounds = st.get("rounds") or []
     if not rounds:
@@ -892,7 +908,10 @@ def dispatch(update):
         return
     touch_activity(uid, chat_id)
     cmd = text.split()[0].split("@")[0].lower()
-    if cmd in ("/start", "/menu"):
+    if cmd == "/start":
+        body, kb = start_view(uid)
+        tg_send(chat_id, body, kb)
+    elif cmd == "/menu":
         body, kb = menu_view(uid)
         tg_send(chat_id, body, kb)
     elif cmd == "/exam":
