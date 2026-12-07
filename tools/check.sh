@@ -69,8 +69,10 @@ need(("APP_VERSION = '%s'" % ver) in html, "APP_VERSION в сборке != VERSI
 need("__PREVIEW__" not in html, "в прод-сборку попал флаг превью")
 for bad in ("localhost", "127.0.0.1", "TELEGRAM_TOKEN", "SUPABASE_SECRET"):
     need(bad not in html, "в прод-сборке встречается %r" % bad)
-if re.search(r"http://(?!localhost)", html):
-    problems.append("в сборке есть внешний http:// (должен быть https)")
+_http = [m.group(0) for m in re.finditer(r"http://[^\s\"'<>)]+", html)
+         if "www.w3.org" not in m.group(0)]
+if _http:
+    problems.append("в сборке есть внешний http://: %s" % _http[:3])
 
 need(os.path.exists("dist/preview/index.html"), "нет dist/preview/index.html")
 if os.path.exists("dist/preview/index.html"):

@@ -42,7 +42,10 @@ else
 fi
 
 pages_wait 360 || die "Pages не собрался"
-python3 -c '
+# живая проверка с повторами: CDN иногда рвёт соединение после свежего деплоя
+LIVE_OK=0
+for attempt in 1 2 3 4 5; do
+  if python3 -c '
 import sys, time, urllib.request
 url = sys.argv[1] + "?_=" + str(int(time.time() * 1000))
 try:
@@ -53,7 +56,10 @@ except Exception as e:
 if "__PREVIEW__" not in body:
     print("на живом URL нет флага превью"); sys.exit(1)
 print("превью живое, %d байт" % len(body))
-' "$PREVIEW_URL" || die "превью-URL не подтвердился"
+' "$PREVIEW_URL"; then LIVE_OK=1; break; fi
+  [ "$attempt" -lt 5 ] && { info "превью пока не отвечает, повтор через 10s…"; sleep 10; }
+done
+[ "$LIVE_OK" = "1" ] || die "превью-URL не подтвердился"
 
 ok "ТЕСТОВАЯ СБОРКА: $PREVIEW_URL"
 echo "   проверь в браузере/Telegram: категории, раунд, ответы, «Что нового», рейтинг."

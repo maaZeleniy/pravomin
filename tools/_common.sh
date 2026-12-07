@@ -26,7 +26,7 @@ ok()   { echo "✓ $*"; }
 
 repo_slug() {
   local u; u="$(git remote get-url origin)"
-  echo "$u" | sed -E 's#.*github\.com[:/]([^/]+/[^/]+?)(\.git)?$#\1#'
+  echo "$u" | sed -E 's#.*github\.com[:/]##; s#\.git$##'
 }
 
 # Рабочая копия release-ветки. Создаётся один раз.
