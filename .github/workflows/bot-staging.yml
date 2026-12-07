@@ -44,7 +44,7 @@ jobs:
           fi
       - name: Сборка банка вопросов
         if: steps.check.outputs.skip != '1'
-        run: python3 tools/build.sh
+        run: bash tools/build.sh
       - name: Тестовый бот
         if: steps.check.outputs.skip != '1'
         env:
