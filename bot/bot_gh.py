@@ -73,6 +73,10 @@ for _c in DATA["categories"]:
             _item["cat"] = _c["id"]
             _item["catTitle"] = _c["title"]
             _item["docShort"] = _d.get("short") or _d["title"]
+            _item["docLabel"] = _d.get("label") or _item["docShort"]
+            _item["docRedaction"] = _d.get("redaction") or ""
+            _item["docRepealed"] = bool(_d.get("repealed"))
+            _item["docReplacedBy"] = _d.get("replaced_by") or ""
             QBY_ID[_item["id"]] = _item
 
 QUIZ = {}
@@ -766,9 +770,27 @@ def category_view(uid, cat_id):
     return text, kbd(rows)
 
 
+def doc_line(q):
+    """Реквизиты документа вопроса: чей, номер, дата и редакция."""
+    t = q.get("docLabel") or q.get("docShort") or ""
+    if q.get("docRedaction"):
+        t += " · " + q["docRedaction"]
+    if q.get("docRepealed"):
+        t += " · утратил силу"
+    return t
+
+
+def doc_block(q):
+    """Подпись документа для HTML-сообщения бота."""
+    out = "<i>%s</i>" % esc(doc_line(q))
+    if q.get("docRepealed") and q.get("docReplacedBy"):
+        out += "\n<i>⚠ заменён: %s</i>" % esc(q["docReplacedBy"])
+    return out
+
+
 def question_body(q, i, total):
-    return ("<b>Вопрос %d из %d</b>\n<i>%s</i>\n\n<b>%s</b>\n\n%s" % (
-        i + 1, total, esc(q.get("docShort", "")), esc(q["q"]),
+    return ("<b>Вопрос %d из %d</b>\n%s\n\n<b>%s</b>\n\n%s" % (
+        i + 1, total, doc_block(q), esc(q["q"]),
         "\n".join("%s) %s" % ("АБВГ"[k], esc(o)) for k, o in enumerate(q["options"]))))
 
 

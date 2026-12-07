@@ -226,7 +226,11 @@ function flattenBank(bank) {
           catId: String(c.id),
           catTitle: String(c.title),
           docId: String(d.id),
-          docShort: String(d.short || d.title || "")
+          docShort: String(d.short || d.title || ""),
+          docLabel: String(d.label || ""),
+          docRedaction: String(d.redaction || ""),
+          docRepealed: !!d.repealed,
+          docReplacedBy: String(d.replaced_by || "")
         });
       });
     });
@@ -618,6 +622,13 @@ async function prodScenario() {
         clickEl(allCard, "карточка «Вся категория»");
         await wait(10);
         assertCounter(doc, 10, "старт раунда");
+        const docLine = doc.querySelector("#app .docline");
+        assert(docLine, "под вопросом нет строки с документом (.docline)");
+        const dl = norm(txt(docLine));
+        assert(/№ [^ ]+ от \d{2}\.\d{2}\.\d{4}/.test(dl),
+          "в подписи документа нет номера и даты: " + JSON.stringify(dl));
+        assert(/ред\. от \d{2}\.\d{2}\.\d{4}|утратил силу/.test(dl),
+          "в подписи документа нет редакции/статуса: " + JSON.stringify(dl));
         assert(options(doc).length === 4, "вариантов ответа " + options(doc).length + ", ждали 4");
         const bankQ = currentQuestion(doc, flat);
         assertSameList(optionTexts(doc), bankQ.options, "варианты ответа на экране не совпадают с банком (порядок/текст)");

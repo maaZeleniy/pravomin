@@ -60,6 +60,8 @@
     border-radius:0 12px 12px 0;padding:11px 13px;font-size:14px;line-height:1.45}
   .explain b{color:var(--amber)}
   .src{color:var(--hint);font-size:12px;margin-top:8px}
+  .docline{color:var(--hint);font-size:12px;margin-top:8px;line-height:1.35}
+  .docline.warn{color:var(--amber);margin-top:2px}
   .progress{height:7px;border-radius:99px;background:var(--icon-bg);overflow:hidden;margin:12px 0 2px}
   .progress i{display:block;height:100%;background:var(--btn);border-radius:99px;transition:width .25s ease}
   .bar{display:flex;align-items:center;gap:10px;margin-bottom:6px}
@@ -206,8 +208,14 @@
   function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t;} return a; }
   function plural(n,one,few,many){ n=Math.abs(n)%100; var n1=n%10;
     if(n>10&&n<20) return many; if(n1>1&&n1<5) return few; if(n1===1) return one; return many; }
+  function docMetaHtml(q){ var t=esc(q.docLabel||q.docShort||'');
+    if(q.docRedaction) t+=' · '+esc(q.docRedaction);
+    if(q.docRepealed) t+=' · утратил силу';
+    var h='<div class="docline">'+t+'</div>';
+    if(q.docRepealed&&q.docReplacedBy) h+='<div class="docline warn">⚠ заменён: '+esc(q.docReplacedBy)+'</div>';
+    return h; }
   function qCount(a){ var n=0; a.docs.forEach(function(d){ n+=d.questions.length; }); return n; }
-  function allQs(cat){ var out=[]; cat.docs.forEach(function(d){ d.questions.forEach(function(q){ out.push(Object.assign({},q,{docId:d.id,docShort:d.short,catId:cat.id})); }); }); return out; }
+  function allQs(cat){ var out=[]; cat.docs.forEach(function(d){ d.questions.forEach(function(q){ out.push(Object.assign({},q,{docId:d.id,docShort:d.short,docLabel:d.label,docRedaction:d.redaction,docRepealed:!!d.repealed,docReplacedBy:d.replaced_by,catId:cat.id})); }); }); return out; }
   function load(){ var s; try{ s=JSON.parse(localStorage.getItem(statsKey())); }catch(e){ s=null; }
     if(!s) return blankStats();
     s.perCat=s.perCat||{}; s.perQ=s.perQ||{}; s.rounds=s.rounds||[];
@@ -716,7 +724,7 @@
     h+='<div class="bar"><button class="back" onclick="PV.home()">‹ Выход</button>'+
        '<div class="counter">'+(S.i+1)+' / '+S.qs.length+'</div></div>';
     h+='<div class="progress"><i style="width:'+((S.i)/S.qs.length*100)+'%"></i></div>';
-    h+='<div class="muted" style="color:var(--hint);font-size:12px;margin-top:8px">'+esc(q.docShort||'')+'</div>';
+    h+=docMetaHtml(q);
     h+='<div class="q">'+esc(q.q)+'</div>';
     h+='<div style="margin-top:10px">';
     q.options.forEach(function(o,idx){
@@ -836,7 +844,7 @@
     if(S.wrong.length){
       h+='<div class="card"><div class="name" style="margin-bottom:6px">Ошибки: '+S.wrong.length+'</div>';
       S.wrong.forEach(function(q){
-        h+='<div class="mistake">'+esc(q.q)+'<div class="ans">✓ '+esc(q.options[q.answer])+'</div>'+
+        h+='<div class="mistake">'+docMetaHtml(q)+esc(q.q)+'<div class="ans">✓ '+esc(q.options[q.answer])+'</div>'+
            (q.source?'<div class="src">'+esc(q.source)+'</div>':'')+'</div>';
       });
       h+='</div>';

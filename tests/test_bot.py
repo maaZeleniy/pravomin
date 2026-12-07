@@ -222,6 +222,18 @@ class TestBank(BotTestCase):
                 for opt in q["options"]:
                     self.assertTrue(str(opt).strip())
 
+    def test_every_doc_has_requisites(self):
+        for cat in m.DATA["categories"]:
+            for doc in cat["docs"]:
+                with self.subTest(doc=doc["id"]):
+                    label = str(doc.get("label") or "")
+                    self.assertRegex(label, r"№ .+ от \d{2}\.\d{2}\.\d{4}")
+                    if doc.get("repealed"):
+                        self.assertTrue(str(doc.get("replaced_by") or "").strip())
+                    else:
+                        self.assertRegex(str(doc.get("redaction") or ""),
+                                         r"^ред\. от \d{2}\.\d{2}\.\d{4}$")
+
     def test_pool_for_matches_docs(self):
         total = 0
         for cat_id, cat in m.CATS.items():
@@ -411,6 +423,8 @@ class TestViews(BotTestCase):
         self.assertTrue(m.start_quiz(UID, "kadry"))
         text, kb = m.question_view(UID)
         self.assertIn("Вопрос 1 из", text)
+        self.assertRegex(text, r"№ \d+ от \d{2}\.\d{2}\.\d{4}")  # реквизиты документа
+        self.assertTrue("ред. от" in text or "утратил силу" in text)  # редакция/статус
         self.assertTrue(text.strip())
         cbs = self.kb_buttons(kb)
         for i in range(4):

@@ -118,6 +118,19 @@ def main():
             where = "%s/%s" % (cid, did)
             for field in ("id", "title", "short", "questions"):
                 fix_problems(problems, where, field in doc, "у документа нет поля %r" % field)
+            label = str(doc.get("label") or "").strip()
+            fix_problems(problems, where, bool(label),
+                         "у документа нет label (чей документ, номер и дата)")
+            fix_problems(problems, where, "№" in label and " от " in label,
+                         "label должен содержать номер и дату: «Приказ МО РФ № 444 от 29.02.2012»")
+            if doc.get("repealed") is True:
+                fix_problems(problems, where, bool(str(doc.get("replaced_by") or "").strip()),
+                             "у утратившего силу документа нет replaced_by")
+            else:
+                red = str(doc.get("redaction") or "").strip()
+                fix_problems(problems, where,
+                             re.match(r"^ред\. от \d{2}\.\d{2}\.\d{4}$", red) is not None,
+                             "redaction должен быть «ред. от ДД.ММ.ГГГГ»")
             qs = doc.get("questions") or []
             fix_problems(problems, where, isinstance(qs, list) and bool(qs),
                          "у документа нет вопросов")
@@ -166,7 +179,10 @@ def main():
 
         got = []
         for c in cats:
+            cid = c.get("id")
             for d in c.get("docs") or []:
+                fix_problems(problems, "bank/%s/%s" % (cid, d.get("id")),
+                             bool(d.get("label")), "в собранном банке нет label документа")
                 for q in d.get("questions") or []:
                     got.append(q)
         fix_problems(problems, "bank", len(got) == raw_total,
