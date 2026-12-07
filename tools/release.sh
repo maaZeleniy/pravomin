@@ -38,13 +38,21 @@ info "релиз: v$CUR → v$NEW"
 
 # ---- 1. поднять версию в исходниках ---------------------------------------
 python3 - "$NEW" "$NOTES" <<'PY'
-import datetime, re, sys
+import datetime, json, re, sys
 
 new, notes = sys.argv[1], sys.argv[2]
 items = [x.strip() for x in notes.split(";") if x.strip()] or ["Обновление"]
 today = datetime.date.today().isoformat()
 
 open("VERSION", "w").write(new)
+
+try:
+    pkg = json.load(open("package.json", encoding="utf-8"))
+    pkg["version"] = new
+    open("package.json", "w", encoding="utf-8").write(
+        json.dumps(pkg, ensure_ascii=False, indent=2) + "\n")
+except Exception:
+    pass
 
 p = "app/index.html"
 s = open(p, encoding="utf-8").read()

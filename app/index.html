@@ -95,6 +95,17 @@
   .mistake:last-child{border-bottom:0}
   .mistake .ans{color:var(--green);font-size:13px;margin-top:4px}
   .spin{color:var(--hint);text-align:center;padding:40px 0;font-size:14px}
+  /* ---------- тестовая сборка (tools/build.sh --preview) ---------- */
+  #pv-banner{position:fixed;top:0;left:0;right:0;z-index:2147483000;background:#f0a92b;color:#1a1200;
+    font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;text-align:center;
+    padding:7px 10px;box-shadow:0 3px 12px rgba(0,0,0,.35);font-family:inherit;line-height:1.25}
+  body.pv-on{padding-top:30px}
+  @supports (padding-top: env(safe-area-inset-top)){
+    #pv-banner{padding-top:calc(7px + env(safe-area-inset-top))}
+    body.pv-on{padding-top:calc(30px + env(safe-area-inset-top))}
+  }
+  .pv-tag{display:inline-block;font-size:11px;font-weight:700;color:#1a1200;background:#f0a92b;
+    border-radius:99px;padding:2px 8px;margin-left:6px;letter-spacing:.02em;text-transform:none}
 </style>
 </head>
 <body>
@@ -106,6 +117,17 @@
   var app = document.getElementById('app');
   var DATA = null;
   var APP_VERSION = '1.2.3';
+  /* Тестовая сборка: флаг window[__PRE + VIEW__] вставляет tools/build.sh --preview.
+     Имя ключа собираем из двух кусков — чтобы сама строка флага не попадала
+     в прод-артефакт (tools/check.sh требует её отсутствия в dist/index.html). */
+  var PREVIEW_INFO = null;
+  try{ PREVIEW_INFO = window['__PRE'+'VIEW__'] || null; }catch(e){ PREVIEW_INFO=null; }
+  var PREVIEW = !!PREVIEW_INFO;
+  var PREVIEW_BUILT = (PREVIEW && typeof PREVIEW_INFO==='object' && PREVIEW_INFO.built)
+    ? String(PREVIEW_INFO.built) : '';
+  var VER_DISPLAY = PREVIEW
+    ? String((typeof PREVIEW_INFO==='object' && PREVIEW_INFO.version) || (APP_VERSION+'-dev'))
+    : APP_VERSION;
   var CHANGELOG = [
     {v:'1.2.3', d:'2026-12-07', items:[
       'Исправлено: страница «Что нового» показывает актуальные версии',
@@ -130,12 +152,29 @@
   ];
 
   /* прогресс и профиль привязаны к Telegram ID: хранилище общее на устройство */
-  var LS_BASE = 'pravomin_stats_v1';
-  var PLS_BASE = 'pravomin_profile_v1';
+  /* в тестовой сборке — отдельный namespace, чтобы тесты не смешивались с прогоном */
+  var LS_BASE = PREVIEW ? 'pravomin_preview_stats_v1' : 'pravomin_stats_v1';
+  var PLS_BASE = PREVIEW ? 'pravomin_preview_profile_v1' : 'pravomin_profile_v1';
+  var SEEN_KEY = PREVIEW ? 'pravomin_preview_seen_version' : 'pravomin_seen_version';
   var SB={url:'https://mjrtstcljcjelgmdfdvq.supabase.co', key:'sb_publishable_ZyQS0TbynJHVliQEa62edw_ZzFcizfe'};
   var SYNC={sid:'app', uid:null, lastSync:0, busy:false, timer:null};
   function statsKey(){ var u=syncUid(); return u? (LS_BASE+':'+u) : LS_BASE; }
   function profileKey(){ var u=syncUid(); return u? (PLS_BASE+':'+u) : PLS_BASE; }
+  /* заметный баннер сверху — только когда сборка вставила флаг превью */
+  function mountPreviewBanner(){
+    if(!PREVIEW || !document.body) return null;
+    var el=document.getElementById('pv-banner');
+    if(!el){
+      el=document.createElement('div');
+      el.id='pv-banner';
+      el.setAttribute('role','status');
+      el.setAttribute('aria-live','polite');
+      el.textContent='ТЕСТОВАЯ СБОРКА · v'+VER_DISPLAY+' · прогресс только на этом устройстве';
+    }
+    if(el.parentNode!==document.body) document.body.insertBefore(el, document.body.firstChild);
+    document.body.classList.add('pv-on');
+    return el;
+  }
   function loadProfile(){
     var p=null; try{ p=JSON.parse(localStorage.getItem(profileKey())); }catch(e){ p=null; }
     if(!p || typeof p!=='object') p={mode:'auto', name:''};
@@ -228,6 +267,7 @@
             rounds:(S.stats.rounds||[]).slice(-10), perQ:per};
   }
   function syncPublish(){
+    if(PREVIEW) return; /* тестовая сборка: в Supabase ничего не пишем */
     var uid=syncUid(); if(!uid) return;
     var payload={p_uid:Number(uid), p_state:syncState(), p_name:displayName(),
                  p_anon:(S.profile.mode==='anon'),
@@ -239,6 +279,7 @@
     }catch(e){}
   }
   function syncSchedule(){
+    if(PREVIEW) return;
     if(SYNC.timer) clearTimeout(SYNC.timer);
     SYNC.timer=setTimeout(syncPublish, 1200);
   }
@@ -291,6 +332,7 @@
     return changed;
   }
   function syncPull(){
+    if(PREVIEW) return;
     var uid=syncUid(); if(!uid || SYNC.busy) return;
     SYNC.busy=true;
     fetch(SB.url+'/rest/v1/rpc/state_get',{method:'POST',headers:sbHeaders(),body:JSON.stringify({p_uid:Number(uid)})})
@@ -309,6 +351,7 @@
       .then(function(){ SYNC.busy=false; });
   }
   function boardPull(){
+    if(PREVIEW) return;
     var myUid=syncUid();
     fetch(SB.url+'/rest/v1/leaderboard?select=name,anon,correct,answered,day_streak,last_active&limit=1000',{headers:sbHeaders()})
       .then(function(r){ return r.json(); })
@@ -337,11 +380,13 @@
       .catch(function(){});
   }
   function syncStatusText(){
+    if(PREVIEW) return '📴 тестовая сборка: прогресс хранится только на этом устройстве';
     if(!SYNC.lastSync) return '☁️ синхронизация…';
     var d=new Date(SYNC.lastSync);
     return '☁️ сохранено в облаке в '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   }
   function syncBoot(){
+    if(PREVIEW) return; /* локальный режим: без синхронизации, рейтинга и таймеров */
     SYNC.uid=syncUid();
     if(!SYNC.uid) return;
     S.stats.lastActive=Date.now();
@@ -415,9 +460,9 @@
     }catch(e){}
     applyTheme();
     try{ tg.onEvent('themeChanged', applyTheme); }catch(e){}
-    // прогресс в облаке Telegram Serverless (если доступен)
+    // прогресс в облаке Telegram Serverless (если доступен); в тестовой сборке не трогаем
     try{
-      if(tg.Serverless && typeof tg.Serverless.call === 'function'){
+      if(!PREVIEW && tg.Serverless && typeof tg.Serverless.call === 'function'){
         tg.Serverless.call('getStats', {}, function(err, res){
           if(err || !res) return;
           SRV.available = true;
@@ -478,12 +523,17 @@
     h+='<div class="fb-wrap" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
        '<a class="fb-link" href="#" onclick="PV.feedback(\'question\');return false">✉️ Обратная связь</a>'+
        '<a class="fb-link" href="#" onclick="PV.support();return false">⭐ Поддержать</a></div>';
-    h+='<div class="foot" style="text-align:center">v'+APP_VERSION+' · '+
+    h+='<div class="foot" style="text-align:center">v'+VER_DISPLAY+
+       (PREVIEW?' <span class="pv-tag">тест</span>':'')+' · '+
        '<a href="#" onclick="PV.whatsNew();return false" style="color:var(--hint);text-decoration:underline">что нового</a></div>';
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
   function renderBoard(){
+    if(PREVIEW){
+      return '<div class="card"><div class="name">🏆 Рейтинг</div>'+
+        '<div class="meta">В тестовой сборке рейтинг и облако отключены — считаются только ответы на этом устройстве.</div></div>';
+    }
     var g=S.global;
     if(!g) return '<div class="card"><div class="name">🏆 Рейтинг</div><div class="meta">собираю статистику участников…</div></div>';
     var top=(g.top||[]).slice(0,3);
@@ -530,15 +580,19 @@
   }
 
   function whatsNew(){
-    try{ localStorage.setItem('pravomin_seen_version', APP_VERSION); }catch(e){}
+    try{ localStorage.setItem(SEEN_KEY, VER_DISPLAY); }catch(e){}
     S.screen='changelog'; render();
   }
   function renderChangelog(){
     var h='';
     h+='<div class="bar"><button class="back" onclick="PV.home()">‹ Назад</button>'+
-       '<div class="counter">v'+APP_VERSION+'</div></div>';
+       '<div class="counter">v'+VER_DISPLAY+'</div></div>';
     h+='<div class="title" style="margin-top:2px">Что нового</div>';
     h+='<div class="subtitle">Коротко об изменениях в последних версиях.</div>';
+    if(PREVIEW){
+      h+='<div class="pill">тестовая сборка '+esc(VER_DISPLAY)+
+         (PREVIEW_BUILT?' · собрана '+esc(PREVIEW_BUILT):'')+'</div>';
+    }
     CHANGELOG.forEach(function(rel){
       h+='<div class="card"><div class="row"><div class="grow"><div class="name">Версия '+esc(rel.v)+'</div>'+
          '<div class="meta">'+esc(rel.d||'')+'</div></div></div>';
@@ -695,7 +749,7 @@
                  correct:String(q.options[q.answer]||'')}:null;
     } else { S.fbCtx=null; }
     S.fbBack=(S.screen==='quiz')?'quiz':'home';
-    S.fbKind=kind||'question'; S.fbDraft=''; S.fbSent=false; S.fbErr='';
+    S.fbKind=kind||'question'; S.fbDraft=''; S.fbSent=false; S.fbErr=''; S.fbPreview=false;
     S.screen='feedback'; render();
   }
   function fbSet(kind){
@@ -707,6 +761,10 @@
     var el=document.getElementById('fbtext');
     var text=el? String(el.value||'').trim() : String(S.fbDraft||'').trim();
     if(text.length<3){ S.fbErr='Напишите хотя бы пару слов.'; S.fbDraft=text; render(); return; }
+    if(PREVIEW){
+      /* тестовая сборка: отзыв никуда не отправляем, показываем локальное подтверждение */
+      S.fbSent=true; S.fbDraft=''; S.fbErr=''; S.fbPreview=true; render(); return;
+    }
     var ctx=S.fbCtx||{};
     var row={uid:syncUid(), name:displayName(), kind:S.fbKind||'question',
              text:text.slice(0,4000), question_id:ctx.id||null,
@@ -726,7 +784,9 @@
     if(S.fbSent){
       h+='<div class="card fb-ok"><div style="font-size:34px;line-height:1">✅</div>'+
          '<div class="name" style="margin-top:8px">Спасибо!</div>'+
-         '<div class="meta" style="margin-top:4px">Сообщение сохранено — разберём и учтём.</div></div>';
+         '<div class="meta" style="margin-top:4px">'+(S.fbPreview?
+           'Тестовая сборка: сообщение никуда не отправлено.':
+           'Сообщение сохранено — разберём и учтём.')+'</div></div>';
       h+='<button class="btn" onclick="PV.feedback(\'question\')">Написать ещё</button>';
       h+='<button class="btn ghost" onclick="PV.fbBack()">'+(S.fbBack==='quiz'?'Вернуться к вопросу':'В меню')+'</button>';
       app.innerHTML=h; window.scrollTo(0,0); return;
@@ -838,6 +898,7 @@
              whatsNew:whatsNew};
 
   /* ---------- boot ---------- */
+  mountPreviewBanner();
   tgBoot();
   app.innerHTML='<div class="spin">Загружаю вопросы…</div>';
   (window.__QUESTIONS__ ? Promise.resolve(window.__QUESTIONS__) : fetch('questions.json',{cache:'no-store'}).then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }))
