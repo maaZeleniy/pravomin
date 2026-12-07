@@ -1,0 +1,13 @@
+{
+  "name": "pravomin",
+  "version": "1.2.3",
+  "private": true,
+  "type": "module",
+  "description": "Правовой минимум ВС РФ — мини-апп (app/index.html) и бот. JS-зависимости нужны только для смоук-теста мини-аппа.",
+  "scripts": {
+    "test:app": "node tests/test_app.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}
