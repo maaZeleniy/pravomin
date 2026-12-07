@@ -317,15 +317,19 @@ def problem_questions(uid, cat_id=None, doc_id=None):
     return out
 
 
-def pick_questions(uid, cat_id=None, doc_id=None, limit=ROUND_LIMIT, mode="auto"):
+def pick_questions(uid, cat_id=None, doc_id=None, limit=ROUND_LIMIT, mode="auto", level=None):
     if mode == "problems":
         pool = problem_questions(uid, cat_id, doc_id)
         if not pool:
             pool = pool_for(cat_id, doc_id)
+        if level:
+            pool = [q for q in pool if int(q.get("level") or 1) == level]
         random.shuffle(pool)
         return pool[:limit]
 
     pool = pool_for(cat_id, doc_id)
+    if level:
+        pool = [q for q in pool if int(q.get("level") or 1) == level]
     st = user_stats(uid)
     per = st.get("perQ", {})
     problems, unseen, rest = [], [], []
@@ -768,12 +772,50 @@ def category_view(uid, cat_id):
     for d in cat["docs"]:
         rows.append([{"text": "%s (%d)" % (
             d.get("short") or d["title"], len(d["questions"])),
-            "callback_data": "d:%s:%s" % (cat_id, d["id"])}])
+            "callback_data": "di:%s:%s" % (cat_id, d["id"])}])
     rows.append([{"text": "📚 Вся категория (10 вопросов)", "callback_data": "d:%s:" % cat_id}])
     if pc:
         rows.append([{"text": "🔁 Проблемные в категории (%d)" % pc,
                       "callback_data": "pc:%s" % cat_id}])
     rows.append([{"text": "‹ Меню", "callback_data": "m"}])
+    return text, kbd(rows)
+
+
+def doc_info_view(uid, cat_id, doc_id):
+    cat = CATS[cat_id]
+    doc = next((d for d in cat["docs"] if d["id"] == doc_id), None)
+    if not doc:
+        return category_view(uid, cat_id)
+    n = len(doc["questions"])
+    lv = {1: 0, 2: 0, 3: 0}
+    for q in doc["questions"]:
+        lv[int(q.get("level") or 1)] = lv.get(int(q.get("level") or 1), 0) + 1
+    text = "<b>%s</b>\n" % esc(doc.get("label") or doc.get("short") or doc["title"])
+    if doc.get("redaction"):
+        text += "<i>%s</i> · " % esc(doc["redaction"])
+    text += "%d вопросов\n" % n
+    if doc.get("summary"):
+        text += "\n" + esc(doc["summary"])
+    kp = doc.get("key_points") or []
+    if kp:
+        text += "\n\n📌 <b>Основные моменты</b>\n"
+        for k in kp:
+            text += "• " + esc(k) + "\n"
+    rows = []
+    if lv.get(1):
+        rows.append([{"text": "🎯 Обычные (%d)" % lv[1],
+                      "callback_data": "dl:%s:%s:1" % (cat_id, doc_id)}])
+    if lv.get(2):
+        rows.append([{"text": "⭐ Со звёздочкой (%d)" % lv[2],
+                      "callback_data": "dl:%s:%s:2" % (cat_id, doc_id)}])
+    if lv.get(3):
+        rows.append([{"text": "🔥 Ультра (%d)" % lv[3],
+                      "callback_data": "dl:%s:%s:3" % (cat_id, doc_id)}])
+    rows.append([{"text": "📚 Все вопросы подряд",
+                  "callback_data": "d:%s:%s" % (cat_id, doc_id)}])
+    if doc.get("url"):
+        rows.append([{"text": "📎 Открыть документ", "url": doc["url"]}])
+    rows.append([{"text": "‹ К документам", "callback_data": "c:%s" % cat_id}])
     return text, kbd(rows)
 
 
@@ -795,9 +837,18 @@ def doc_block(q):
     return out
 
 
+def level_suffix(q):
+    lv = int(q.get("level") or 1)
+    if lv == 2:
+        return " · ⭐ со звёздочкой"
+    if lv >= 3:
+        return " · 🔥 ультра"
+    return ""
+
+
 def question_body(q, i, total):
-    return ("<b>Вопрос %d из %d</b>\n%s\n\n<b>%s</b>\n\n%s" % (
-        i + 1, total, doc_block(q), esc(q["q"]),
+    return ("<b>Вопрос %d из %d</b>%s\n%s\n\n<b>%s</b>\n\n%s" % (
+        i + 1, total, level_suffix(q), doc_block(q), esc(q["q"]),
         "\n".join("%s) %s" % ("АБВГ"[k], esc(o)) for k, o in enumerate(q["options"]))))
 
 
@@ -915,8 +966,8 @@ def stats_view(uid):
 
 
 # ---------------------------------------------------------------- раунды
-def start_quiz(uid, cat_id=None, doc_id=None, limit=ROUND_LIMIT, mode="auto"):
-    qs = pick_questions(uid, cat_id, doc_id, limit, mode)
+def start_quiz(uid, cat_id=None, doc_id=None, limit=ROUND_LIMIT, mode="auto", level=None):
+    qs = pick_questions(uid, cat_id, doc_id, limit, mode, level)
     if not qs:
         return False
     title = ""
@@ -930,6 +981,10 @@ def start_quiz(uid, cat_id=None, doc_id=None, limit=ROUND_LIMIT, mode="auto"):
         title = "Проблемные"
     else:
         title = "Экзамен"
+    if level == 2:
+        title += " · ⭐"
+    elif level == 3:
+        title += " · 🔥 ультра"
     QUIZ[uid] = {"qs": qs, "i": 0, "right": 0, "wrong": [],
                  "cat": cat_id, "doc": doc_id, "mode": mode, "title": title}
     return True
@@ -1116,6 +1171,18 @@ def on_callback(cq):
             body, kb = question_view(uid)
             return tg_edit(chat_id, msg_id, body, kb)
         body, kb = category_view(uid, cat_id)
+        return tg_edit(chat_id, msg_id, body, kb)
+    if data.startswith("di:"):
+        parts = data.split(":")
+        body, kb = doc_info_view(uid, parts[1], parts[2])
+        return tg_edit(chat_id, msg_id, body, kb)
+    if data.startswith("dl:"):
+        parts = data.split(":")
+        cat_id, doc_id, level = parts[1], parts[2], int(parts[3])
+        if start_quiz(uid, cat_id, doc_id, ROUND_LIMIT, "auto", level):
+            body, kb = question_view(uid)
+            return tg_edit(chat_id, msg_id, body, kb)
+        body, kb = doc_info_view(uid, cat_id, doc_id)
         return tg_edit(chat_id, msg_id, body, kb)
     if data.startswith("d:"):
         parts = data.split(":")

@@ -31,7 +31,7 @@ const VERSION = readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
 const PROD_HTML = "dist/index.html";
 const PREVIEW_HTML = "dist/preview/index.html";
 const ORIGIN = "https://maazeleniy.github.io/pravomin/";
-const CATEGORIES = ["Общие положения", "Кадровая работа", "Денежное довольствие", "Дисциплинарный устав"];
+const CATEGORIES = ["Общие положения", "Кадровая работа", "Денежное довольствие", "Социальные гарантии", "Пенсии и жильё", "Дисциплинарный устав", "Уставы", "Оборона и защита информации", "Ответственность военнослужащих"];
 
 let jsdom = null;
 try {
@@ -183,7 +183,8 @@ async function openTopics(doc) {
     await wait(10);
   }
   const cards = findByOnclick(doc, /PV\.openCat\(/);
-  assert(cards.length === 4, "после раскрытия списка тем карточек категорий " + cards.length + ", ждали 4");
+  assert(cards.length === CATEGORIES.length,
+    "после раскрытия списка тем карточек категорий " + cards.length + ", ждали " + CATEGORIES.length);
   return cards;
 }
 function storageKeys(window) {
@@ -245,6 +246,8 @@ function flattenBank(bank) {
           docShort: String(d.short || d.title || ""),
           docLabel: String(d.label || ""),
           docRedaction: String(d.redaction || ""),
+          docUrl: String(d.url || ""),
+          level: Number(q.level || 1),
           docRepealed: !!d.repealed,
           docReplacedBy: String(d.replaced_by || "")
         });
@@ -574,7 +577,8 @@ async function prodScenario() {
         const bank = win.__QUESTIONS__;
         assert(bank && bank.categories && bank.categories.length > 0,
           "в сборке нет встроенного банка window.__QUESTIONS__ (приложение будет грузить questions.json по сети)");
-        assert(bank.categories.length === 4, "в банке " + bank.categories.length + " категорий, ждали 4");
+        assert(bank.categories.length === CATEGORIES.length,
+          "в банке " + bank.categories.length + " категорий, ждали " + CATEGORIES.length);
         flat = flattenBank(bank);
         assert(flat.length >= 10, "в банке всего " + flat.length + " вопросов");
       }],
@@ -617,7 +621,8 @@ async function prodScenario() {
           assertIncludes(at, title, "на главной нет категории «" + title + "»");
         });
         const cards = findByOnclick(doc, /PV\.openCat\(/);
-        assert(cards.length === 4, "карточек категорий " + cards.length + ", ждали 4");
+        assert(cards.length === CATEGORIES.length,
+          "карточек категорий " + cards.length + ", ждали " + CATEGORIES.length);
       }],
 
       ["прод: версия " + VERSION + " в подписи", async function () {
@@ -646,9 +651,11 @@ async function prodScenario() {
         const at = appText(doc);
         assertIncludes(at, title, "на экране категории нет её названия");
         const startCards = findByOnclick(doc, /PV\.start\(/);
-        assert(startCards.length === cat.docs.length + 1,
-          "на экране категории " + startCards.length + " кнопок старта, ждали " + (cat.docs.length + 1) +
-          " (документы + «Вся категория»)");
+        assert(startCards.length === 1,
+          "на экране категории " + startCards.length + " кнопок старта, ждали 1 («Вся категория»)");
+        const docCards = findByOnclick(doc, /PV\.openDoc\(/);
+        assert(docCards.length === cat.docs.length,
+          "на экране категории " + docCards.length + " карточек документов, ждали " + cat.docs.length);
         cat.docs.forEach(function (d) {
           const label = norm(d.label || d.short || d.title);
           assertIncludes(at, label, "в списке документов нет реквизитов «" + label + "»");
@@ -657,6 +664,47 @@ async function prodScenario() {
           }
         });
         assert(findByOnclick(doc, /PV\.home\(/).length >= 1, "на экране категории нет кнопки «Назад»");
+      }],
+
+      ["прод: экран документа — выжимка, моменты, ссылка и уровни", async function () {
+        const title = CATEGORIES[0];
+        const cat = findCategory(win.__QUESTIONS__, title);
+        const d = cat.docs[0];
+        const cards = findByOnclick(doc, /PV\.openDoc\(/);
+        clickEl(cards[0], "карточка документа");
+        await wait(10);
+        const at = appText(doc);
+        if (d.summary) {
+          assertIncludes(at, norm(d.summary).slice(0, 40), "на экране документа нет выжимки");
+        }
+        if (d.key_points && d.key_points.length) {
+          d.key_points.forEach(function (k) {
+            assertIncludes(at, norm(k).slice(0, 30), "на экране документа нет момента «" + k + "»");
+          });
+        }
+        if (d.url) {
+          const link = doc.querySelector("#app a.doclink");
+          assert(link, "на экране документа нет ссылки на исходник");
+          assert(link.getAttribute("href") === d.url,
+            "ссылка на документ ведёт не туда: " + link.getAttribute("href"));
+        }
+        const lvl1 = findByOnclick(doc, /PV\.startDoc\('[^']+','[^']+',1\)/);
+        assert(lvl1.length === 1, "нет кнопки обычных вопросов");
+        const lvl2 = findByOnclick(doc, /PV\.startDoc\('[^']+','[^']+',2\)/);
+        const lvl3 = findByOnclick(doc, /PV\.startDoc\('[^']+','[^']+',3\)/);
+        assert(lvl2.length === 1, "нет кнопки вопросов со звёздочкой");
+        assert(lvl3.length === 1, "нет кнопки ультра-вопросов");
+        assert(findByOnclick(doc, /PV\.start\(/).length === 1, "нет кнопки «Все вопросы подряд»");
+        clickEl(lvl2[0], "кнопка «Со звёздочкой»");
+        await wait(10);
+        const cnt = counterText(doc);
+        assert(/^1 \/ \d+$/.test(cnt), "раунд со звёздочкой не начался, счётчик: " + JSON.stringify(cnt));
+        const line = txt(doc.querySelector("#app .docline"));
+        assertIncludes(line, "звёздочк", "в раунде нет пометки уровня со звёздочкой");
+        clickEl(findByOnclick(doc, /PV\.home\(/)[0], "выход из раунда");
+        await wait(10);
+        clickEl(cardByTitle(doc, title), "снова карточка категории");
+        await wait(10);
       }],
 
       ["прод: старт раунда — 10 вопросов", async function () {

@@ -20,7 +20,12 @@ CATEGORIES = {
     "general": ("📘", "Общие положения"),
     "kadry": ("🗂", "Кадровая работа"),
     "pay": ("💰", "Денежное довольствие"),
+    "social": ("🛡️", "Социальные гарантии"),
+    "pensii": ("🏠", "Пенсии и жильё"),
     "discipline": ("⚖️", "Дисциплинарный устав"),
+    "ustavy": ("📖", "Уставы"),
+    "oborona": ("🎖️", "Оборона и защита информации"),
+    "pravo": ("📕", "Ответственность военнослужащих"),
 }
 MIN_EXPLAIN = 15
 PLACEHOLDERS = ("todo", "???", "заглушка", "текст вопроса", "lorem ipsum", "xxx")
@@ -75,6 +80,11 @@ def check_question_list(problems, where, questions, seen_ids, seen_texts):
         fix_problems(problems, "%s/%s" % (where, qid),
                      isinstance(ans, int) and not isinstance(ans, bool) and 0 <= ans < 4,
                      "answer должен быть int 0..3")
+
+        lvl = q.get("level", 1)
+        fix_problems(problems, "%s/%s" % (where, qid),
+                     isinstance(lvl, int) and not isinstance(lvl, bool) and lvl in (1, 2, 3),
+                     "level должен быть 1, 2 или 3")
 
         explain = str(q.get("explain") or "").strip()
         fix_problems(problems, "%s/%s" % (where, qid),
@@ -131,6 +141,17 @@ def main():
                 fix_problems(problems, where,
                              re.match(r"^ред\. от \d{2}\.\d{2}\.\d{4}$", red) is not None,
                              "redaction должен быть «ред. от ДД.ММ.ГГГГ»")
+            url = str(doc.get("url") or "").strip()
+            fix_problems(problems, where, bool(url) and url.startswith("https://"),
+                         "у документа нет https-ссылки на исходник (url)")
+            summary = str(doc.get("summary") or "").strip()
+            fix_problems(problems, where, len(summary) >= 80,
+                         "у документа нет выжимки (summary, минимум 80 символов)")
+            kp = doc.get("key_points")
+            fix_problems(problems, where,
+                         isinstance(kp, list) and len(kp) >= 3
+                         and all(isinstance(k, str) and len(k.strip()) >= 10 for k in kp),
+                         "у документа нужен список key_points (минимум 3 пункта)")
             qs = doc.get("questions") or []
             fix_problems(problems, where, isinstance(qs, list) and bool(qs),
                          "у документа нет вопросов")
@@ -159,7 +180,8 @@ def main():
 
     if bank is not None:
         cats = bank.get("categories") or []
-        fix_problems(problems, "bank", len(cats) == 4, "в банке не 4 категории")
+        fix_problems(problems, "bank", len(cats) == len(CATEGORIES),
+                     "категорий в банке %d, ждали %d" % (len(cats), len(CATEGORIES)))
         fix_problems(problems, "bank", bank.get("total") == raw_total,
                      "total в банке (%s) != сумма исходников (%d)"
                      % (bank.get("total"), raw_total))
@@ -187,7 +209,13 @@ def main():
                     got.append(q)
         fix_problems(problems, "bank", len(got) == raw_total,
                      "вопросов в банке %d, в исходниках %d" % (len(got), raw_total))
-        fix_problems(problems, "bank", not re.search(r"https?://", json.dumps(bank)), "в банке ссылка вместо текста")
+        for q in got:
+            for _f in ("q", "explain", "source", "options"):
+                _v = q.get(_f)
+                _s = " ".join(map(str, _v)) if isinstance(_v, list) else str(_v or "")
+                fix_problems(problems, "bank/%s" % q.get("id"),
+                             not re.search(r"https?://", _s),
+                             "в тексте вопроса внешняя ссылка вместо текста")
 
         for q in got:
             qid = q.get("id")

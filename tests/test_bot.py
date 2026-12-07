@@ -143,9 +143,12 @@ class BotTestCase(unittest.TestCase):
                     self.assertLessEqual(len(cd.encode("utf-8")), CALLBACK_MAX,
                                          "callback_data длиннее %d байт: %r" % (CALLBACK_MAX, cd))
                     found.append(cd)
+                elif "url" in btn:
+                    self.assertTrue(str(btn["url"]).startswith("https://"),
+                                    "кнопка-ссылка без https: %r" % (btn,))
                 else:
                     self.assertIn("web_app", btn,
-                                  "кнопка без callback_data и без web_app: %r" % (btn,))
+                                  "кнопка без callback_data, url и без web_app: %r" % (btn,))
         return found
 
     def views(self, uid=UID):
@@ -421,7 +424,21 @@ class TestViews(BotTestCase):
                 self.assertIn("m", cbs)
                 self.assertIn("d:%s:" % cat_id, cbs)
                 for d in cat["docs"]:
-                    self.assertIn("d:%s:%s" % (cat_id, d["id"]), cbs)
+                    self.assertIn("di:%s:%s" % (cat_id, d["id"]), cbs)
+
+    def test_doc_info_view(self):
+        for cat_id, cat in m.CATS.items():
+            for doc in cat["docs"]:
+                with self.subTest(cat=cat_id, doc=doc["id"]):
+                    text, kb = m.doc_info_view(UID, cat_id, doc["id"])
+                    self.assertIn(doc.get("label") or doc["title"], text)
+                    if doc.get("redaction"):
+                        self.assertIn(doc["redaction"], text)
+                    if doc.get("summary"):
+                        self.assertIn(doc["summary"][:40], text)
+                    cbs = self.kb_buttons(kb)
+                    self.assertIn("d:%s:%s" % (cat_id, doc["id"]), cbs)
+                    self.assertIn("c:%s" % cat_id, cbs)
 
     def test_question_view_layout(self):
         self.assertTrue(m.start_quiz(UID, "kadry"))

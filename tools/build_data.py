@@ -19,12 +19,16 @@ ORDER = [
     ("general", "📘", "Общие положения"),
     ("kadry", "🗂", "Кадровая работа"),
     ("pay", "💰", "Денежное довольствие"),
+    ("social", "🛡️", "Социальные гарантии"),
+    ("pensii", "🏠", "Пенсии и жильё"),
     ("discipline", "⚖️", "Дисциплинарный устав"),
+    ("ustavy", "📖", "Уставы"),
+    ("oborona", "🎖️", "Оборона и защита информации"),
+    ("pravo", "📕", "Ответственность военнослужащих"),
 ]
 
-ICONS = {"general": "📘", "kadry": "🗂", "pay": "💰", "discipline": "⚖️"}
-TITLES = {"general": "Общие положения", "kadry": "Кадровая работа",
-          "pay": "Денежное довольствие", "discipline": "Дисциплинарный устав"}
+ICONS = {cid: icon for cid, icon, _t in ORDER}
+TITLES = {cid: title for cid, _i, title in ORDER}
 
 REQUIRED_DOC = ("id", "title", "short", "questions")
 REQUIRED_Q = ("id", "q", "options", "answer", "explain", "source")
@@ -58,6 +62,9 @@ def load_category(path):
             q["options"] = [str(x).strip() for x in q["options"]]
             q.setdefault("explain", "")
             q.setdefault("source", "")
+            q.setdefault("level", 1)
+            if not (isinstance(q["level"], int) and q["level"] in (1, 2, 3)):
+                raise SystemExit(f"{path}: {q['id']}: level должен быть 1, 2 или 3")
             # Детерминированно перемешиваем варианты, чтобы верный ответ
             # не стоял всегда на одной позиции (в JSON его позиция из автора).
             pairs = list(enumerate(q["options"]))

@@ -67,6 +67,13 @@
   .src{color:var(--hint);font-size:12px;margin-top:8px}
   .docline{color:var(--hint);font-size:12px;margin-top:8px;line-height:1.35}
   .docline.warn{color:var(--amber);margin-top:2px}
+  .docinfo{font-size:14px;line-height:1.45;margin-top:6px}
+  .kp{margin:6px 0 0 18px;padding:0;font-size:14px;line-height:1.45}
+  .kp li{margin:4px 0}
+  .doclink{display:block;text-align:center;margin-top:12px;font-size:14px;color:var(--link);text-decoration:none}
+  .lvlbtn{display:block;width:100%;border:1px solid var(--line);background:var(--bg2);color:var(--text);
+    border-radius:14px;padding:12px 14px;margin:8px 0;font-size:15px;line-height:1.3;cursor:pointer;text-align:left}
+  .lvlbtn b{font-weight:650}
   .progress{height:7px;border-radius:99px;background:var(--icon-bg);overflow:hidden;margin:12px 0 2px}
   .progress i{display:block;height:100%;background:var(--btn);border-radius:99px;transition:width .25s ease}
   .bar{display:flex;align-items:center;gap:10px;margin-bottom:6px}
@@ -216,6 +223,9 @@
   function docMetaHtml(q){ var t=esc(q.docLabel||q.docShort||'');
     if(q.docRedaction) t+=' · '+esc(q.docRedaction);
     if(q.docRepealed) t+=' · утратил силу';
+    var lv=Number(q.level||1);
+    if(lv===2) t+=' · ⭐ со звёздочкой';
+    else if(lv>=3) t+=' · 🔥 ультра';
     var h='<div class="docline">'+t+'</div>';
     if(q.docRepealed&&q.docReplacedBy) h+='<div class="docline warn">⚠ заменён: '+esc(q.docReplacedBy)+'</div>';
     return h; }
@@ -494,6 +504,7 @@
   function render(){
     if(S.screen==='home') return renderHome();
     if(S.screen==='cat') return renderCat();
+    if(S.screen==='doc') return renderDoc();
     if(S.screen==='quiz') return renderQuiz();
     if(S.screen==='result') return renderResult();
     if(S.screen==='profile') return renderProfile();
@@ -654,6 +665,33 @@
   function catById(id){ for(var i=0;i<DATA.categories.length;i++) if(DATA.categories[i].id===id) return DATA.categories[i]; return null; }
   function docById(cat,id){ for(var i=0;i<cat.docs.length;i++) if(cat.docs[i].id===id) return cat.docs[i]; return null; }
 
+  function openDoc(catId,docId){ S.cat=catId; S.doc=docId; S.screen='doc'; render(); }
+  function startDoc(catId,docId,level){ startQuiz(catId,docId,'auto',level?Number(level):0); }
+  function openLink(url){ try{ if(window.Telegram&&Telegram.WebApp&&Telegram.WebApp.openLink){ Telegram.WebApp.openLink(url); return; } }catch(e){} try{ window.open(url,'_blank'); }catch(e){} }
+  function renderDoc(){
+    var c=catById(S.cat); var d=c?docById(c,S.doc):null;
+    if(!d){ S.screen='home'; return renderHome(); }
+    var n=d.questions.length;
+    var lv={1:0,2:0,3:0};
+    d.questions.forEach(function(q){ lv[Number(q.level||1)]=(lv[Number(q.level||1)]||0)+1; });
+    var h='';
+    h+='<button class="back" onclick="PV.openCat(\''+esc(c.id)+'\')">‹ '+esc(c.title)+'</button>';
+    h+='<div class="title" style="font-size:19px;line-height:1.3">'+esc(d.label||d.short||d.title)+'</div>';
+    h+='<div class="subtitle" style="font-size:13px">'+esc((d.redaction?d.redaction+' · ':'')+n+' '+plural(n,'вопрос','вопроса','вопросов'))+'</div>';
+    if(d.summary) h+='<div class="card"><div class="name">О документе</div><div class="docinfo">'+esc(d.summary)+'</div></div>';
+    if(d.key_points&&d.key_points.length){
+      h+='<div class="card"><div class="name">Основные моменты</div><ul class="kp">';
+      d.key_points.forEach(function(k){ h+='<li>'+esc(k)+'</li>'; });
+      h+='</ul></div>';
+    }
+    if(d.url) h+='<a class="doclink" href="'+esc(d.url)+'" target="_blank" rel="noopener" onclick="PV.openLink(\''+esc(d.url)+'\');return false">📎 Открыть исходный документ</a>';
+    if(lv[1]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',1)">🎯 <b>Обычные вопросы</b> · '+lv[1]+'</button>';
+    if(lv[2]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',2)">⭐ <b>Со звёздочкой</b> · '+lv[2]+'</button>';
+    if(lv[3]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',3)">🔥 <b>Ультра</b> · '+lv[3]+'</button>';
+    h+='<button class="lvlbtn" onclick="PV.start(\''+esc(c.id)+'\',\''+esc(d.id)+'\')">📚 <b>Все вопросы подряд</b> · '+n+'</button>';
+    app.innerHTML=h; window.scrollTo(0,0);
+  }
+
   function renderCat(){
     var c=catById(S.cat); if(!c){ S.screen='home'; return renderHome(); }
     var n=qCount(c);
@@ -672,7 +710,7 @@
       var dlabel=esc(d.label||d.short||d.title);
       var dextra=(d.redaction?esc(d.redaction)+' · ':'')+(d.repealed?'утратил силу · ':'')+
                  d.questions.length+' '+plural(d.questions.length,'вопрос','вопроса','вопросов');
-      h+='<div class="card tap" onclick="PV.start(\''+esc(c.id)+'\',\''+esc(d.id)+'\')"><div class="row">'+
+      h+='<div class="card tap" onclick="PV.openDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\')"><div class="row">'+
          '<div class="icon">📄</div><div class="grow"><div class="name" style="font-size:14px;line-height:1.35">'+dlabel+'</div>'+
          '<div class="meta">'+dextra+'</div></div>'+
          '<div class="arrow">›</div></div></div>';
@@ -702,10 +740,11 @@
     save();
     syncSchedule();
   }
-  function pickQuiz(catId, docId, mode){
+  function pickQuiz(catId, docId, mode, level){
     var cat = catId ? catById(catId) : null;
     var pool = cat ? allQs(cat) : allQuestionsAll();
     if(docId) pool=pool.filter(function(q){ return q.docId===docId; });
+    if(level) pool=pool.filter(function(q){ return Number(q.level||1)===level; });
     if(mode==='problems'){
       var probs=pool.filter(function(q){ return isProblem(S.stats.perQ[q.id]); });
       return shuffle(probs).slice(0,10);
@@ -720,16 +759,19 @@
     var chosen = shuffle(probs).concat(shuffle(unseen)).concat(shuffle(rest)).slice(0,10);
     return shuffle(chosen);
   }
-  function startQuiz(catId, docId, mode){
+  function startQuiz(catId, docId, mode, level){
     var cat = catId ? catById(catId) : null;
-    var qs = pickQuiz(catId, docId, mode||'auto');
-    if(!qs.length) qs = pickQuiz(catId, docId, 'auto');
+    var qs = pickQuiz(catId, docId, mode||'auto', level);
+    if(!qs.length) qs = pickQuiz(catId, docId, 'auto', level);
+    if(!qs.length && level) qs = pickQuiz(catId, docId, 'auto');
     if(!qs.length) return;
     var title='';
     if(mode==='problems') title='Работа над ошибками';
     else if(cat && docId){ var d=docById(cat,docId); title=d?(d.short||d.title):cat.title; }
     else if(cat) title=cat.title;
     else title='Экзамен';
+    if(level===2) title+=' · ⭐ со звёздочкой';
+    else if(level===3) title+=' · 🔥 ультра';
     S.qs=qs; S.i=0; S.right=0; S.wrong=[]; S.sel=-1; S.cat=catId; S.doc=docId;
     S.mode=mode||'auto'; S.roundTitle=title; S.resultSaved=false;
     S.screen='quiz'; render();
@@ -929,7 +971,8 @@
   function problemsHere(catId, docId){ startQuiz(catId||null, docId||null, 'problems'); }
   function again(){ startQuiz(S.cat, S.doc, 'auto'); }
 
-  window.PV={home:home, openCat:openCat, start:startQuiz, answer:answer, next:next,
+  window.PV={home:home, openCat:openCat, openDoc:openDoc, startDoc:startDoc, openLink:openLink,
+             start:startQuiz, answer:answer, next:next,
              retryWrong:retryWrong, exam:exam, resetStats:resetStats, toggleCats:toggleCats,
              problems:problemsGlobal, problemsHere:problemsHere, again:again,
              profile:profile, profSet:profSet, profSave:profSave,
