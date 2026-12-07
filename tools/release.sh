@@ -77,7 +77,8 @@ PY
 # ---- 2. гейт --------------------------------------------------------------
 info "шаг 1/5: полный гейт"
 if ! bash tools/check.sh; then
-  git checkout -- VERSION app/index.html CHANGELOG.md 2>/dev/null || true
+  # откат всех правок версии (рабочая копия была чистой до bump)
+  git checkout -- . 2>/dev/null || true
   git clean -fdq dist 2>/dev/null || true
   die "гейт не пройден — релиз не публикую, правки версии отменены"
 fi

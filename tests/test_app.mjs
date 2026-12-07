@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const VERSION = readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
 const PROD_HTML = "dist/index.html";
 const PREVIEW_HTML = "dist/preview/index.html";
 const ORIGIN = "https://maazeleniy.github.io/pravomin/";
@@ -576,9 +577,9 @@ async function prodScenario() {
         assert(cards.length === 4, "карточек категорий " + cards.length + ", ждали 4");
       }],
 
-      ["прод: версия 1.2.3 в подписи", async function () {
+      ["прод: версия " + VERSION + " в подписи", async function () {
         const at = appText(doc);
-        assert(/v1\.2\.3/.test(at), "на главной нет подписи версии v1.2.3: " + JSON.stringify(snip(at, 240)));
+        assert(at.indexOf("v" + VERSION) >= 0, "на главной нет подписи версии v" + VERSION + ": " + JSON.stringify(snip(at, 240)));
         assert(at.indexOf("-dev") < 0, "в прод-сборке показана dev-версия (-dev)");
         const links = findByOnclick(doc, /PV\.whatsNew\(/);
         assert(links.length === 1, "ссылка «что нового» встречается " + links.length + " раз, ждали 1");
@@ -737,10 +738,10 @@ async function prodScenario() {
 
         const at = appText(doc);
         assertIncludes(at, "Что нового", "экран «Что нового» не открылся");
-        assertIncludes(at, "Версия 1.2.3", "в «Что нового» нет версии 1.2.3");
+        assertIncludes(at, "Версия " + VERSION, "в «Что нового» нет версии " + VERSION);
         assertIncludes(at, "Версия 1.2.2", "в «Что нового» нет предыдущих версий");
-        assert(win.localStorage.getItem("pravomin_seen_version") === "1.2.3",
-          "после открытия «Что нового» не записан ключ pravomin_seen_version = 1.2.3");
+        assert(win.localStorage.getItem("pravomin_seen_version") === VERSION,
+          "после открытия «Что нового» не записан ключ pravomin_seen_version = " + VERSION);
         assert(findByOnclick(doc, /PV\.home\(/).length >= 1, "с экрана «Что нового» нельзя вернуться");
       }],
 
@@ -802,8 +803,8 @@ async function previewScenario() {
         assert(banner, "нет #pv-banner — режим превью не включился");
         const bt = txt(banner);
         assertIncludes(bt, "ТЕСТОВАЯ СБОРКА", "в баннере нет «ТЕСТОВАЯ СБОРКА»");
-        assert(/1\.2\.3-dev/.test(bt), "в баннере нет версии 1.2.3-dev: " + JSON.stringify(snip(bt)));
-        assert(/тест/i.test(bt) || /v1\.2\.3-dev/.test(bt), "в баннере нет пометки тестовой сборки");
+        assert(bt.indexOf(VERSION + "-dev") >= 0, "в баннере нет версии " + VERSION + "-dev: " + JSON.stringify(snip(bt)));
+        assert(/тест/i.test(bt) || bt.indexOf("v" + VERSION + "-dev") >= 0, "в баннере нет пометки тестовой сборки");
         assert(doc.body.classList.contains("pv-on"), "у body нет класса pv-on");
         assert(doc.body.firstElementChild === banner, "#pv-banner не вставлен первым элементом body");
       }],
@@ -818,7 +819,7 @@ async function previewScenario() {
 
       ["превью: на главной версия *-dev и пометка «тест»", async function () {
         const at = appText(doc);
-        assertIncludes(at, "v1.2.3-dev", "на главной нет версии v1.2.3-dev");
+        assertIncludes(at, "v" + VERSION + "-dev", "на главной нет версии v" + VERSION + "-dev");
         const tag = doc.querySelector("#app .pv-tag");
         assert(tag, "нет пометки .pv-tag у версии");
         assert(norm(tag.textContent) === "тест", "пометка у версии = " + JSON.stringify(snip(txt(tag))) + ", ждали «тест»");
@@ -877,8 +878,8 @@ async function previewScenario() {
         const at = appText(doc);
         assertIncludes(at, "Что нового", "экран «Что нового» не открылся");
         assertIncludes(at, "тестовая сборка", "в «Что нового» нет пометки тестовой сборки");
-        assert(win.localStorage.getItem("pravomin_preview_seen_version") === "1.2.3-dev",
-          "не записан pravomin_preview_seen_version = 1.2.3-dev (есть: " +
+        assert(win.localStorage.getItem("pravomin_preview_seen_version") === VERSION + "-dev",
+          "не записан pravomin_preview_seen_version = " + VERSION + "-dev (есть: " +
           JSON.stringify(win.localStorage.getItem("pravomin_preview_seen_version")) + ")");
         assert(win.localStorage.getItem("pravomin_seen_version") == null,
           "в превью записан прод-ключ pravomin_seen_version");
