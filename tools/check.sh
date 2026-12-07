@@ -63,9 +63,18 @@ def need(cond, msg):
 idx = "dist/index.html"
 need(os.path.exists(idx), "нет dist/index.html")
 html = open(idx, encoding="utf-8").read() if os.path.exists(idx) else ""
-need(150_000 < len(html) < 1_000_000, "размер dist/index.html вне 150–1000 КБ: %d" % len(html))
+size = os.path.getsize(idx) if os.path.exists(idx) else 0
+need(150_000 < size < 1_500_000, "размер dist/index.html вне 150–1500 КБ: %d" % size)
 need("__QUESTIONS__" in html, "в сборке нет встроенного банка __QUESTIONS__")
 need(("APP_VERSION = '%s'" % ver) in html, "APP_VERSION в сборке != VERSION (%s)" % ver)
+# Версия должна сходиться во всех местах, иначе «Что нового» и тег расходятся с продом.
+need(str(json.load(open("package.json", encoding="utf-8")).get("version")) == ver,
+     "версия в package.json != VERSION")
+_ch = open("CHANGELOG.md", encoding="utf-8").read()
+_m = re.search(r"^##\s+(\d+\.\d+\.\d+)", _ch, re.M)
+need(bool(_m) and _m.group(1) == ver, "верхняя запись CHANGELOG.md != VERSION")
+_m2 = re.search(r"\{v:'([0-9]+\.[0-9]+\.[0-9]+)'", html)
+need(bool(_m2) and _m2.group(1) == ver, "первая запись «Что нового» в сборке != VERSION")
 need("__PREVIEW__" not in html, "в прод-сборку попал флаг превью")
 for bad in ("localhost", "127.0.0.1", "TELEGRAM_TOKEN", "SUPABASE_SECRET"):
     need(bad not in html, "в прод-сборке встречается %r" % bad)
@@ -102,7 +111,7 @@ if problems:
         print(" - " + p)
     sys.exit(1)
 print("артефакты в порядке: v%s, банк %d вопросов, размер index.html %d КБ"
-      % (ver, total, len(html) // 1024))
+      % (ver, total, size // 1024))
 ART
 # возвращаем dist в состояние релизной сборки (без превью-флага)
 if bash tools/build.sh >/tmp/check_rebuild.log 2>&1; then ok "dist пересобран в релизное состояние"; else bad "пересборка dist упала"; fi
