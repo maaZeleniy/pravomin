@@ -513,27 +513,20 @@
     if(S.stats.dayStreak) meta += ' · 🔥 серия '+S.stats.dayStreak+' '+plural(S.stats.dayStreak,'день','дня','дней');
     h+='<div class="card"><div class="row"><div class="grow"><div class="name">Твой прогресс</div>'+
        '<div class="meta">'+meta+'</div>'+
-       (done?'<div class="meta" style="margin-top:4px">♻️ разобрано проблемных: '+done+'</div>':'')+
+       (done?'<div class="meta" style="margin-top:4px">♻️ разобрано ошибок: '+done+'</div>':'')+
        '</div>'+
        '<div class="big" style="font-size:30px">'+acc+'%</div></div>'+
        (S.stats.answered? '<button class="btn ghost" style="margin-top:10px;padding:9px" onclick="PV.resetStats()">Сбросить статистику</button>':'')+
        '</div>';
     h+=renderBoard();
-    if(prAll){
-      h+='<div class="card tap" onclick="PV.problems()"><div class="row"><div class="icon">🔁</div>'+
-         '<div class="grow"><div class="name">Тренировка проблемных</div>'+
-         '<div class="meta">'+prAll+' '+plural(prAll,'вопрос','вопроса','вопросов')+' с ошибками. Закрываются двумя верными ответами подряд</div></div>'+
-         '<div class="arrow">›</div></div></div>';
-    }
     h+='<div style="height:6px"></div>';
-    /* темы для повторения — под раскрываемым списком (по умолчанию свёрнут) */
-    var ncat=DATA.categories.length;
+    /* темы — под раскрываемым списком (по умолчанию свёрнут) */
     var catsTotal=DATA.categories.reduce(function(s,c){ return s+qCount(c); },0);
     var catsOpen=!!S.catsOpen;
     h+='<div class="card tap acc-head" role="button" tabindex="0" aria-expanded="'+(catsOpen?'true':'false')+'" onclick="PV.toggleCats()">'+
        '<div class="row"><div class="icon">📚</div>'+
-       '<div class="grow"><div class="name">Темы для повторения</div>'+
-       '<div class="meta">'+ncat+' '+plural(ncat,'тема','темы','тем')+' · '+catsTotal+' '+plural(catsTotal,'вопрос','вопроса','вопросов')+' · '+(catsOpen?'свернуть':'раскрыть')+'</div></div>'+
+       '<div class="grow"><div class="name">Темы</div>'+
+       '<div class="meta">'+catsTotal+' '+plural(catsTotal,'вопрос','вопроса','вопросов')+' · '+(catsOpen?'свернуть':'раскрыть')+'</div></div>'+
        '<div class="chev'+(catsOpen?' open':'')+'" aria-hidden="true">▾</div></div></div>';
     if(catsOpen){
       DATA.categories.forEach(function(c){
@@ -546,6 +539,13 @@
     }
     h+='<div class="card tap" onclick="PV.exam()"><div class="row"><div class="icon">🎯</div>'+
        '<div class="grow"><div class="name">Экзамен</div><div class="meta">10 случайных вопросов из всех категорий</div></div><div class="arrow">›</div></div></div>';
+    /* обе карточки запускают раунд вопросов — стоят рядом */
+    if(prAll){
+      h+='<div class="card tap" onclick="PV.problems()"><div class="row"><div class="icon">🔁</div>'+
+         '<div class="grow"><div class="name">Работа над ошибками</div>'+
+         '<div class="meta">'+prAll+' '+plural(prAll,'вопрос','вопроса','вопросов')+' с ошибками. Закрываются двумя верными ответами подряд</div></div>'+
+         '<div class="arrow">›</div></div></div>';
+    }
     h+='<div class="foot">'+syncStatusText()+'</div>';
     h+='<div class="foot">Банк: '+total+' вопросов. Нормы — по действующим редакциям документов; перед применением сверяйся с официальным текстом.</div>';
     h+='<div class="fb-wrap" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
@@ -662,11 +662,11 @@
     h+='<div class="title">'+esc(c.icon||'')+' '+esc(c.title)+'</div>';
     h+='<div class="subtitle">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' — выбери документ или пройди всю категорию</div>';
     h+='<div class="card tap" onclick="PV.start(\''+esc(c.id)+'\',null)"><div class="row"><div class="icon">📚</div>'+
-       '<div class="grow"><div class="name">Вся категория</div><div class="meta">10 вопросов: сначала проблемные, потом новые</div></div><div class="arrow">›</div></div></div>';
+       '<div class="grow"><div class="name">Вся категория</div><div class="meta">10 вопросов: сначала ошибки, потом новые</div></div><div class="arrow">›</div></div></div>';
     var pc=problemsList(c.id,null).length;
     if(pc){
       h+='<div class="card tap" onclick="PV.problemsHere(\''+esc(c.id)+'\',null)"><div class="row"><div class="icon">🔁</div>'+
-         '<div class="grow"><div class="name">Проблемные в категории</div><div class="meta">'+pc+' '+plural(pc,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
+         '<div class="grow"><div class="name">Работа над ошибками в категории</div><div class="meta">'+pc+' '+plural(pc,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
     }
     c.docs.forEach(function(d){
       h+='<div class="card tap" onclick="PV.start(\''+esc(c.id)+'\',\''+esc(d.id)+'\')"><div class="row">'+
@@ -723,7 +723,7 @@
     if(!qs.length) qs = pickQuiz(catId, docId, 'auto');
     if(!qs.length) return;
     var title='';
-    if(mode==='problems') title='Проблемные';
+    if(mode==='problems') title='Работа над ошибками';
     else if(cat && docId){ var d=docById(cat,docId); title=d?(d.short||d.title):cat.title; }
     else if(cat) title=cat.title;
     else title='Экзамен';
@@ -853,8 +853,8 @@
        '<div class="big '+(tone==='good'?'good':(tone==='bad'?'bad':''))+'">'+right+' / '+total+'</div>'+
        '<div class="meta">'+acc+'% верных · '+(acc>=80?'отлично':(acc>=50?'продолжай тренировку':'повтори материал'))+'</div>'+
        (S.stats.dayStreak?'<div class="meta" style="margin-top:6px">🔥 Серия: '+S.stats.dayStreak+' '+plural(S.stats.dayStreak,'день','дня','дней')+' подряд</div>':'')+
-       (pr?'<div class="meta" style="margin-top:8px;color:var(--amber)">⚠️ Проблемных вопросов: '+pr+' — закроются двумя верными ответами подряд</div>'
-          :'<div class="meta" style="margin-top:8px;color:var(--green)">✅ Проблемных не осталось — всё разобрано!</div>')+
+       (pr?'<div class="meta" style="margin-top:8px;color:var(--amber)">⚠️ Осталось ошибок: '+pr+' — закроются двумя верными ответами подряд</div>'
+          :'<div class="meta" style="margin-top:8px;color:var(--green)">✅ Ошибок не осталось — всё разобрано!</div>')+
        (resolved?'<div class="meta" style="margin-top:4px">♻️ Разобрано вопросов: '+resolved+'</div>':'')+
        '</div>';
     if(S.wrong.length){
@@ -866,7 +866,7 @@
       h+='</div>';
       h+='<button class="btn" onclick="PV.retryWrong()">Повторить ошибки ('+S.wrong.length+')</button>';
     }
-    if(pr) h+='<button class="btn ghost" onclick="PV.problemsHere(\''+esc(S.cat||'')+'\','+ (S.doc? "'"+esc(S.doc)+"'" : 'null') +')">🔁 Тренировка проблемных ('+pr+')</button>';
+    if(pr) h+='<button class="btn ghost" onclick="PV.problemsHere(\''+esc(S.cat||'')+'\','+ (S.doc? "'"+esc(S.doc)+"'" : 'null') +')">🔁 Работа над ошибками ('+pr+')</button>';
     h+='<button class="btn ghost" onclick="PV.again()">🎯 Ещё раз</button>';
     h+='<button class="btn ghost" onclick="PV.home()">В меню</button>';
     app.innerHTML=h; window.scrollTo(0,0);
@@ -890,8 +890,8 @@
       S.right++; haptic('ok');
       if(wasProblem){
         S.answerNote = isProblem(S.stats.perQ[q.id])
-          ? 'Ещё один верный ответ — и вопрос снимется с проблемных. '
-          : 'Вопрос разобран и снят с «проблемных». ';
+          ? 'Ещё один верный ответ — и вопрос уйдёт из работы над ошибками. '
+          : 'Вопрос разобран и снят из работы над ошибками. ';
       }
     } else { S.wrong.push(q); haptic('err'); }
     render();

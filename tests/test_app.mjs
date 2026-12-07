@@ -173,7 +173,7 @@ function clickEl(el, what) {
 /* главная: темы для повторения спрятаны под раскрываемым списком */
 function topicsHead(doc) {
   const heads = findByOnclick(doc, /PV\.toggleCats\(/);
-  assert(heads.length === 1, "на главной " + heads.length + " заголовков «Темы для повторения», ждали 1");
+  assert(heads.length === 1, "на главной " + heads.length + " заголовков «Темы», ждали 1");
   return heads[0];
 }
 async function openTopics(doc) {
@@ -592,7 +592,9 @@ async function prodScenario() {
         assert(findByOnclick(doc, /PV\.openCat\(/).length === 0,
           "список тем раскрыт сразу — ждали свёрнутый вид");
         const head = topicsHead(doc);
-        assertIncludes(txt(head), "Темы для повторения", "заголовок списка тем не найден");
+        const headName = head.querySelector(".name");
+        assert(headName && norm(txt(headName)) === "Темы",
+          "заголовок списка тем = " + JSON.stringify(headName ? txt(headName) : "") + ", ждали «Темы»");
         assert(head.getAttribute("aria-expanded") === "false",
           "у заголовка тем aria-expanded = " + JSON.stringify(head.getAttribute("aria-expanded")) + ", ждали false");
         const collapsed = appText(doc);
@@ -776,9 +778,24 @@ async function prodScenario() {
         assert(prodKeys.length === 1, "ключей статистики несколько: " + prodKeys.join(", "));
       }],
 
-      ["прод: «Что нового» открывается", async function () {
+      ["прод: «Экзамен» и «Работа над ошибками» стоят рядом", async function () {
+        const resultBig = doc.querySelector("#app .big");
+        assert(resultBig, "не на экране результата — проверка порядка кнопок делается после раунда");
         clickEl(findByOnclick(doc, /PV\.home\(/)[0], "кнопка «В меню» на экране результата");
         await wait(10);
+
+        const exam = findByOnclick(doc, /PV\.exam\(/);
+        assert(exam.length === 1, "на главной " + exam.length + " карточек «Экзамен», ждали 1");
+        const probCards = findByOnclick(doc, /PV\.problems\(/);
+        assert(probCards.length === 1, "после ошибок на главной нет карточки работы над ошибками");
+        assert(exam[0].nextElementSibling === probCards[0],
+          "«Работа над ошибками» стоит не сразу под «Экзаменом» — кнопки запуска вопросов должны быть рядом");
+        assertIncludes(txt(probCards[0]), "Работа над ошибками", "карточка ошибок называется не «Работа над ошибками»");
+      }],
+
+      ["прод: «Что нового» открывается", async function () {
+        const backs = findByOnclick(doc, /PV\.home\(/);
+        if (backs.length) { clickEl(backs[0], "кнопка «В меню»"); await wait(10); }
         const link = findByOnclick(doc, /PV\.whatsNew\(/);
         assert(link.length === 1, "на главной не нашлась ссылка «что нового»");
         link[0].click();
