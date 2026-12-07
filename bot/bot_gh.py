@@ -36,6 +36,7 @@ GH_REPO = os.environ.get("GH_REPO", "maaZeleniy/pravomin-bot")
 GH_TOKEN = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
 GH_BRANCH = os.environ.get("BOT_STATE_BRANCH", "bot-state")
 GH_PATH = "state.json"
+SUPABASE_SECRET = os.environ.get("SUPABASE_SECRET") or ""
 CTX = ssl._create_unverified_context()
 ROUND_LIMIT = 10
 
@@ -133,38 +134,64 @@ def _gh_api(method, path, payload=None):
         return json.loads(raw) if raw else {}
 
 
-def load_stats():
-    if not GH_TOKEN:
-        return {}
+def _supabase_state_rest(path, method="GET", body=None, prefer=None):
+    """REST к Supabase сервисным ключом: состояние бота не публикуется."""
+    if not SB_URL or not SUPABASE_SECRET:
+        return None
+    headers = {"apikey": SUPABASE_SECRET, "Authorization": "Bearer " + SUPABASE_SECRET,
+               "User-Agent": "pravomin-bot"}
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+    if prefer:
+        headers["Prefer"] = prefer
     try:
-        res = _gh_api("GET", "/repos/%s/contents/%s?ref=%s" % (GH_REPO, GH_PATH, GH_BRANCH))
-        _STATE["sha"] = res.get("sha")
-        import base64
-        return json.loads(base64.b64decode(res.get("content") or "").decode("utf-8"))
+        req = urllib.request.Request(SB_URL + path, data=data, headers=headers, method=method)
+        raw = urllib.request.urlopen(req, timeout=25, context=CTX).read().decode("utf-8", "replace")
+        if not raw:
+            return True
+        try:
+            return json.loads(raw)
+        except Exception:
+            return True
     except Exception:
+        return None
+
+
+def load_stats():
+    rows = _supabase_state_rest("/rest/v1/bot_state?select=uid,state")
+    if not isinstance(rows, list):
         return {}
+    out = {}
+    for r in rows or []:
+        try:
+            out[str(int(r["uid"]))] = r.get("state") or {}
+        except Exception:
+            continue
+    return out
 
 
 def save_stats():
-    # сбрасываем в GitHub асинхронно (раз в 20 секунд), чтобы не долбить API
     _STATE["dirty"] = True
 
 
 def _flush_state():
-    global STATS
-    if not GH_TOKEN or not _STATE.get("dirty"):
+    if not _STATE.get("dirty") or not SUPABASE_SECRET:
         return
-    try:
-        import base64
-        content = base64.b64encode(json.dumps(STATS, ensure_ascii=False).encode("utf-8")).decode("ascii")
-        payload = {"message": "bot state update", "content": content, "branch": GH_BRANCH}
-        if _STATE.get("sha"):
-            payload["sha"] = _STATE["sha"]
-        res = _gh_api("PUT", "/repos/%s/contents/%s" % (GH_REPO, GH_PATH), payload)
-        _STATE["sha"] = (res.get("content") or {}).get("sha") or _STATE.get("sha")
+    items = []
+    for k, v in (STATS or {}).items():
+        try:
+            items.append({"uid": int(k), "state": v})
+        except Exception:
+            continue
+    if not items:
+        return
+    res = _supabase_state_rest("/rest/v1/bot_state?on_conflict=uid", method="POST",
+                               body=items,
+                               prefer="resolution=merge-duplicates,return=minimal")
+    if res is not None:
         _STATE["dirty"] = False
-    except Exception:
-        pass
 
 
 def state_writer():
