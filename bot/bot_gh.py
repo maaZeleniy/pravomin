@@ -343,6 +343,7 @@ except Exception:
     SYNC = {}
 SYNC_URL = (SYNC.get("url") or "https://ntfy.sh").rstrip("/")
 SYNC_TOPIC = SYNC.get("topic") or ""
+GLOBAL_TOPIC = SYNC.get("globalTopic") or ""
 SYNC_SID = "bot"
 SYNC_DIRTY = {}
 TEST_UIDS = {999999}
@@ -351,12 +352,13 @@ SYNC_TICK = 0
 CHUNK = 2800
 
 
-def _ntfy_post(message):
-    if not SYNC_TOPIC:
+def _ntfy_post(message, topic=None):
+    t = topic or SYNC_TOPIC
+    if not t:
         return False
     try:
         req = urllib.request.Request(
-            "%s/%s" % (SYNC_URL, SYNC_TOPIC),
+            "%s/%s" % (SYNC_URL, t),
             data=message.encode("utf-8"),
             headers={"Content-Type": "text/plain", "User-Agent": "pravomin-bot"},
             method="POST",
@@ -448,6 +450,14 @@ def sync_merge_remote(uid, remote):
     st = user_stats(uid)
     local = st.setdefault("perQ", {})
     changed = False
+    nm = str(remote.get("name") or "").strip()[:32]
+    anon = bool(remote.get("anon"))
+    if nm and st.get("name") != nm:
+        st["name"] = nm
+        changed = True
+    if bool(st.get("anon")) != anon:
+        st["anon"] = anon
+        changed = True
     r_ra = int(remote.get("resetAt") or 0)
     l_ra = int(st.get("resetAt") or 0)
     if r_ra > l_ra:
@@ -547,6 +557,48 @@ def sync_pull():
             continue
 
 
+def publish_global():
+    """Публикует сводку: всего участников, онлайн и топ рейтинга."""
+    if not GLOBAL_TOPIC:
+        return
+    try:
+        now = int(time.time() * 1000)
+        online = 0
+        total = 0
+        rows = []
+        with STATS_LOCK:
+            items = list(STATS.items())
+        for _uid, st in items:
+            try:
+                if not (st.get("answered") or st.get("lastActive")):
+                    continue
+                total += 1
+                if now - int(st.get("lastActive") or 0) < 10 * 60 * 1000:
+                    online += 1
+                r = int(st.get("right") or 0)
+                a = int(st.get("answered") or 0)
+                if r <= 0:
+                    continue
+                if st.get("anon"):
+                    nm = "Аноним"
+                else:
+                    nm = str(st.get("name") or "").strip() or "Участник"
+                rows.append({"n": nm[:32], "r": r, "a": a,
+                             "s": int(st.get("dayStreak") or 0)})
+            except Exception:
+                continue
+        rows.sort(key=lambda x: (-x["r"], -x["a"]))
+        snap = {"v": 2, "kind": "global", "ts": now, "total": total,
+                "online": online, "top": rows[:50]}
+        raw = json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
+        if len(raw) > 3800:
+            snap["top"] = rows[:20]
+            raw = json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
+        _ntfy_post(raw, topic=GLOBAL_TOPIC)
+    except Exception:
+        pass
+
+
 def sync_loop():
     global SYNC_TICK
     time.sleep(12)
@@ -564,6 +616,7 @@ def sync_loop():
                         sync_publish(int(uid))
                     except Exception:
                         pass
+                publish_global()
         except Exception:
             pass
         time.sleep(10)
@@ -610,6 +663,13 @@ def menu_view(uid=None):
     rows.append([{"text": "🎯 Экзамен: 10 вопросов", "callback_data": "x"}])
     rows.append([{"text": "📊 Моя статистика", "callback_data": "st"}])
     return text, kbd(rows)
+
+
+def app_kbd():
+    rows = []
+    if MINIAPP_URL:
+        rows.append([{"text": "🎓 Открыть тренажёр", "web_app": {"url": MINIAPP_URL + "/"}}])
+    return kbd(rows)
 
 
 def start_view(uid=None):
@@ -865,10 +925,10 @@ def reminder_loop():
                     if not kind:
                         continue
                     text = reminder_text(st, problems, kind)
-                    rows = [[{"text": "🎓 Продолжить тренировку", "callback_data": "m"}]]
-                    if problems:
-                        rows.insert(0, [{"text": "🔁 Проблемные (%d)" % problems,
-                                         "callback_data": "p"}])
+                    rows = []
+                    if MINIAPP_URL:
+                        rows.append([{"text": "🎓 Продолжить тренировку",
+                                      "web_app": {"url": MINIAPP_URL + "/"}}])
                     res = tg_send(chat_id, text, kbd(rows))
                     if res.get("ok"):
                         with STATS_LOCK:
@@ -888,11 +948,9 @@ def reminder_loop():
 
 # ---------------------------------------------------------------- dispatch
 HELP = ("Команды:\n"
-        "/menu — меню тем\n"
-        "/exam — экзамен (10 вопросов)\n"
-        "/problems — тренировка проблемных вопросов\n"
-        "/stats — моя статистика\n\n"
-        "Или просто выбери категорию в меню и отвечай кнопками А–Г.")
+        "/start — открыть тренажёр\n"
+        "/stats — кратко о прогрессе\n\n"
+        "Весь тренажёр — в мини-приложении: темы, экзамен, проблемные вопросы, рейтинг.")
 
 
 def dispatch(update):
@@ -911,25 +969,18 @@ def dispatch(update):
     if cmd == "/start":
         body, kb = start_view(uid)
         tg_send(chat_id, body, kb)
-    elif cmd == "/menu":
-        body, kb = menu_view(uid)
-        tg_send(chat_id, body, kb)
-    elif cmd == "/exam":
-        if start_quiz(uid, None, None, ROUND_LIMIT, "auto"):
-            body, kb = question_view(uid)
-            tg_send(chat_id, body, kb)
-    elif cmd == "/problems":
-        if start_quiz(uid, None, None, ROUND_LIMIT, "problems"):
-            body, kb = question_view(uid)
-            tg_send(chat_id, body, kb)
     elif cmd in ("/stats", "/progress"):
-        body, kb = stats_view(uid)
-        tg_send(chat_id, body, kb)
+        st = user_stats(uid)
+        answered = st.get("answered", 0)
+        right = st.get("right", 0)
+        acc = round(right * 100 / answered) if answered else 0
+        body = ("📊 <b>Твой прогресс</b>\n\n"
+                "Отвечено: <b>%d</b> · верно: <b>%d%%</b>" % (answered, acc))
+        tg_send(chat_id, body, app_kbd())
     elif cmd == "/help":
-        tg_send(chat_id, HELP)
+        tg_send(chat_id, HELP, app_kbd())
     else:
-        body, kb = menu_view(uid)
-        tg_send(chat_id, body, kb)
+        tg_send(chat_id, "🎓 Тренажёр полностью в приложении: темы, экзамен, рейтинг и статистика.", app_kbd())
 
 
 def on_callback(cq):
