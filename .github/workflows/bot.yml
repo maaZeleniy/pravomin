@@ -1,0 +1,41 @@
+name: pravomin-bot
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: pravomin-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run bot
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set +e
+          python3 -m py_compile bot/bot_gh.py
+          timeout -s TERM 21000 python3 bot/bot_gh.py --poll
+          CODE=$?
+          echo "bot exit code: $CODE"
+          if [ "$CODE" = "0" ] || [ "$CODE" = "124" ]; then
+            echo "CHAIN=1" >> "$GITHUB_ENV"
+          fi
+          exit 0
+      - name: Chain next run
+        if: env.CHAIN == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run bot.yml --repo "${{ github.repository }}" || true
