@@ -1,5 +1,7 @@
 name: pravomin-bot
 
+# Бот работает с КОДОМ ИЗ ВЕТКИ release — не из main.
+# Изменения на main не влияют на прод-бота, пока их не выпустит tools/release.sh.
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -20,6 +22,8 @@ jobs:
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: release
       - name: Run bot
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -29,6 +33,8 @@ jobs:
         run: |
           set +e
           python3 -m py_compile bot/bot_gh.py
+          echo "BOT_VERSION=$(cat VERSION 2>/dev/null || echo unknown)"
+          echo "BOT_START=$(date -u +%FT%TZ)"
           timeout -s TERM 21000 python3 bot/bot_gh.py --poll
           CODE=$?
           echo "bot exit code: $CODE"
