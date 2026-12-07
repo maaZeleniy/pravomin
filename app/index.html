@@ -669,9 +669,12 @@
          '<div class="grow"><div class="name">Работа над ошибками в категории</div><div class="meta">'+pc+' '+plural(pc,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
     }
     c.docs.forEach(function(d){
+      var dlabel=esc(d.label||d.short||d.title);
+      var dextra=(d.redaction?esc(d.redaction)+' · ':'')+(d.repealed?'утратил силу · ':'')+
+                 d.questions.length+' '+plural(d.questions.length,'вопрос','вопроса','вопросов');
       h+='<div class="card tap" onclick="PV.start(\''+esc(c.id)+'\',\''+esc(d.id)+'\')"><div class="row">'+
-         '<div class="icon">📄</div><div class="grow"><div class="name">'+esc(d.short||d.title)+'</div>'+
-         '<div class="meta">'+d.questions.length+' '+plural(d.questions.length,'вопрос','вопроса','вопросов')+'</div></div>'+
+         '<div class="icon">📄</div><div class="grow"><div class="name" style="font-size:14px;line-height:1.35">'+dlabel+'</div>'+
+         '<div class="meta">'+dextra+'</div></div>'+
          '<div class="arrow">›</div></div></div>';
     });
     app.innerHTML=h; window.scrollTo(0,0);

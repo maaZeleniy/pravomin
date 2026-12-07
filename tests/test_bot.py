@@ -413,6 +413,10 @@ class TestViews(BotTestCase):
             with self.subTest(cat=cat_id):
                 text, kb = m.category_view(UID, cat_id)
                 self.assertIn(cat["title"], text)
+                for d in cat["docs"]:
+                    self.assertIn(str(d.get("label") or d.get("short") or d["title"]), text)
+                    if d.get("redaction"):
+                        self.assertIn(str(d["redaction"]), text)
                 cbs = self.kb_buttons(kb)
                 self.assertIn("m", cbs)
                 self.assertIn("d:%s:" % cat_id, cbs)

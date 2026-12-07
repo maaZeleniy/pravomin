@@ -650,8 +650,11 @@ async function prodScenario() {
           "на экране категории " + startCards.length + " кнопок старта, ждали " + (cat.docs.length + 1) +
           " (документы + «Вся категория»)");
         cat.docs.forEach(function (d) {
-          const short = norm(d.short || d.title);
-          assertIncludes(at, short, "в списке документов нет «" + short + "»");
+          const label = norm(d.label || d.short || d.title);
+          assertIncludes(at, label, "в списке документов нет реквизитов «" + label + "»");
+          if (d.redaction) {
+            assertIncludes(at, norm(d.redaction), "в списке документов нет редакции «" + d.redaction + "»");
+          }
         });
         assert(findByOnclick(doc, /PV\.home\(/).length >= 1, "на экране категории нет кнопки «Назад»");
       }],

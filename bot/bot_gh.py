@@ -754,6 +754,13 @@ def category_view(uid, cat_id):
     n = len(pool_for(cat_id))
     text = "%s <b>%s</b>\n%d вопросов. Выбери документ или всю категорию." % (
         cat.get("icon", ""), esc(cat["title"]), n)
+    for d in cat["docs"]:
+        t = d.get("label") or d.get("short") or d["title"]
+        if d.get("redaction"):
+            t += " · " + d["redaction"]
+        if d.get("repealed"):
+            t += " · утратил силу"
+        text += "\n• %s — %d в." % (esc(t), len(d["questions"]))
     pc = problem_count(uid, cat_id)
     if pc:
         text += "\n⚠️ Проблемных здесь: <b>%d</b>." % pc
