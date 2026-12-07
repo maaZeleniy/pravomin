@@ -1280,7 +1280,7 @@ def main():
         signal.signal(signal.SIGTERM, _shutdown)
     except Exception:
         pass
-    if os.environ.get("GITHUB_ACTIONS") == "true" and _has_other_run():
+    if os.environ.get("GITHUB_ACTIONS") == "true" and not TEST_MODE and _has_other_run():
         print("another run is active, exit without chaining", flush=True)
         sys.exit(3)
     args = sys.argv[1:]
