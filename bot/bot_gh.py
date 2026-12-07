@@ -1012,7 +1012,8 @@ def poll_loop():
     while True:
         try:
             res = api("getUpdates", {"offset": offset, "timeout": 15,
-                                     "allowed_updates": ["message", "callback_query"]},
+                                     "allowed_updates": ["message", "callback_query",
+                                                         "pre_checkout_query"]},
                       timeout=30)
             if not res.get("ok"):
                 print("getUpdates:", str(res)[:300], flush=True)
