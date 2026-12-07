@@ -40,7 +40,8 @@ try {
   console.error(String((err && err.message) || err));
   process.exit(1);
 }
-const { JSDOM, VirtualConsole } = jsdom;
+const jsdomLib = jsdom && jsdom.default ? jsdom.default : jsdom;
+const { JSDOM, VirtualConsole } = jsdomLib;
 
 /* ───────────────────────── отчёт ───────────────────────── */
 
@@ -312,17 +313,25 @@ function createTelegramMock() {
 function installTelegram(window, webapp) {
   const root = {};
   function ignore() {}
-  Object.defineProperty(root, "WebApp", {
-    configurable: true,
-    enumerable: true,
-    get: function () { return webapp; },
-    set: ignore
-  });
-  Object.defineProperty(window, "Telegram", {
-    configurable: true,
-    get: function () { return root; },
-    set: ignore
-  });
+  try {
+    Object.defineProperty(root, "WebApp", {
+      configurable: true,
+      enumerable: true,
+      get: function () { return webapp; },
+      set: ignore
+    });
+    Object.defineProperty(window, "Telegram", {
+      configurable: true,
+      get: function () { return root; },
+      set: ignore
+    });
+  } catch (e) {
+    /* запасной путь: обычное присваивание (SDK может перетереть — тогда тест скажет об этом) */
+    try {
+      root.WebApp = webapp;
+      window.Telegram = root;
+    } catch (e2) { /* совсем не вышло — тест упадёт на проверке tg.ready() */ }
+  }
 }
 
 function safeDefine(window, name, value) {
@@ -385,7 +394,7 @@ function openApp(relPath) {
     sink.errors.push({ kind: "console.error", detail: formatConsoleArgs(Array.prototype.slice.call(arguments)) });
   });
   virtualConsole.on("warn", function () {
-    sink.warnings.push(formatConsoleArgs(Array.prototype.slice.call(arguments)));
+    report.warnings.push(formatConsoleArgs(Array.prototype.slice.call(arguments)));
   });
   virtualConsole.on("jsdomError", function (err) {
     const msg = String((err && err.message) || err);
@@ -624,8 +633,8 @@ async function prodScenario() {
         const explain = doc.querySelector("#app .explain");
         assert(explain, "после ответа нет блока разбора (#app .explain)");
         assertIncludes(txt(explain), "Верно!", "разбор не сообщает о верном ответе");
-        if (bankQ.explain.length > 8) {
-          assertIncludes(txt(explain), bankQ.explain.slice(0, 40), "в разборе нет объяснения из банка");
+        if (norm(bankQ.explain).length > 8) {
+          assertIncludes(txt(explain), norm(bankQ.explain).slice(0, 40), "в разборе нет объяснения из банка");
         }
         const opts = options(doc);
         assert(opts.length === 4, "после ответа пропали варианты");
@@ -657,8 +666,8 @@ async function prodScenario() {
         assertIncludes(explainText, "Правильный ответ", "в разборе нет правильного ответа");
         assertIncludes(explainText, norm(bankQ.options[bankQ.answer]),
           "разбор не называет верный вариант «" + norm(bankQ.options[bankQ.answer]) + "»");
-        if (bankQ.explain.length > 8) {
-          assertIncludes(explainText, bankQ.explain.slice(0, 40), "в разборе нет объяснения из банка");
+        if (norm(bankQ.explain).length > 8) {
+          assertIncludes(explainText, norm(bankQ.explain).slice(0, 40), "в разборе нет объяснения из банка");
         }
         const opts = options(doc);
         assert(opts[wrongIdx].classList.contains("wrong"), "выбранный неверный вариант не подсвечен классом wrong");
@@ -735,26 +744,26 @@ async function prodScenario() {
         assert(findByOnclick(doc, /PV\.home\(/).length >= 1, "с экрана «Что нового» нельзя вернуться");
       }],
 
-      ["прод: ходит только в Supabase и без ошибок в консоли", async function () {
-        await wait(150);
+      ["прод: fetch только к Supabase", async function () {
+        await wait(80);
         const log = ctx.net.log;
-        assert(log.length > 0, "прод не сделал ни одного fetch — синхронизация не сработала");
+        assert(log.length > 0,
+          "прод не сделал ни одного fetch — не сработала синхронизация (проверь мок Telegram.WebApp: initDataUnsafe.user.id)");
         const bad = log.filter(function (c) {
           return /^https?:\/\//i.test(c.url) && !/^https:\/\/[a-z0-9]+\.supabase\.co\//i.test(c.url);
         });
         assert(bad.length === 0, "прод сходил по неожиданным адресам: " + bad.map(function (c) { return c.url; }).join(", "));
         const sb = log.filter(function (c) { return /supabase\.co/.test(c.url); });
         assert(sb.length > 0, "прод не обращался к Supabase (ждали state_upsert/state_get/leaderboard)");
-
-        assert(ctx.sink.errors.length === 0, errorReport(ctx.sink.errors));
-        assert(globalRejections.length === 0,
-          "unhandledrejection за прогон: " + globalRejections.map(function (r) {
-            return String((r && (r.stack || r.message)) || r);
-          }).join(" | "));
       }]
     ]);
   } finally {
-    await wait(40);
+    await wait(150);
+    await step("прод: без console.error, исключений и unhandledrejection", async function () {
+      assert(ctx.sink.errors.length === 0, errorReport(ctx.sink.errors));
+      assert(globalRejections.length === 0, rejectionReport());
+    });
+    await wait(20);
     closeApp(ctx);
   }
 }
@@ -762,6 +771,12 @@ async function prodScenario() {
 function errorReport(errors) {
   return "за прогон были ошибки (" + errors.length + "):\n" +
     errors.map(function (e) { return "- " + e.kind + ": " + snip(e.detail, 400); }).join("\n");
+}
+function rejectionReport() {
+  return "unhandledrejection за прогон (" + globalRejections.length + "): " +
+    globalRejections.map(function (r) {
+      return String((r && (r.stack || r.message)) || r);
+    }).join(" | ");
 }
 
 /* ───────────────────────── сценарий: превью-сборка ───────────────────────── */
@@ -879,15 +894,15 @@ async function previewScenario() {
           console.log("      (замечание) локальные fetch в превью: " +
             log.map(function (c) { return c.url; }).join(", "));
         }
-        assert(ctx.sink.errors.length === 0, errorReport(ctx.sink.errors));
-        assert(globalRejections.length === 0,
-          "unhandledrejection за прогон: " + globalRejections.map(function (r) {
-            return String((r && (r.stack || r.message)) || r);
-          }).join(" | "));
       }]
     ]);
   } finally {
-    await wait(40);
+    await wait(150);
+    await step("превью: без console.error, исключений и unhandledrejection", async function () {
+      assert(ctx.sink.errors.length === 0, errorReport(ctx.sink.errors));
+      assert(globalRejections.length === 0, rejectionReport());
+    });
+    await wait(20);
     closeApp(ctx);
   }
 }
@@ -953,7 +968,14 @@ async function main() {
   return 0;
 }
 
-const code = await main();
+let code = 1;
+try {
+  code = await main();
+} catch (err) {
+  console.error("\nНепредвиденная ошибка самого теста (это не провал приложения):");
+  console.error((err && err.stack) || err);
+  code = 1;
+}
 process.exitCode = code;
 /* Страховка: если что-то в jsdom забыло таймер, не висим в event loop. */
 setTimeout(function () { process.exit(code); }, 500).unref();
