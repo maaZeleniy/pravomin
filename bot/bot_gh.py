@@ -361,6 +361,67 @@ def _sb_get(path):
         return []
 
 
+def _sb_post(path, rows):
+    if not SB_URL or not SB_KEY:
+        return False
+    try:
+        req = urllib.request.Request(
+            SB_URL + path,
+            data=json.dumps(rows, ensure_ascii=False).encode(),
+            headers={"apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY,
+                     "Content-Type": "application/json",
+                     "Prefer": "return=minimal",
+                     "User-Agent": "pravomin-bot"},
+            method="POST")
+        urllib.request.urlopen(req, timeout=20, context=CTX).read()
+        return True
+    except Exception:
+        return False
+
+
+SUPPORT_TIERS = (25, 50, 100)
+
+
+def support_view():
+    text = ("\u2b50 <b>\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u0430\u0442\u044c \u043f\u0440\u043e\u0435\u043a\u0442</b>\n\n"
+            "\u0422\u0440\u0435\u043d\u0430\u0436\u0451\u0440 \u0431\u0435\u0441\u043f\u043b\u0430\u0442\u043d\u044b\u0439. \u0415\u0441\u043b\u0438 \u043e\u043d \u043f\u043e\u043c\u043e\u0433\u0430\u0435\u0442 \u2014 \u043c\u043e\u0436\u0435\u0448\u044c \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0430\u0442\u044c \u0440\u0430\u0437\u0432\u0438\u0442\u0438\u0435 "
+            "\u0437\u0432\u0451\u0437\u0434\u0430\u043c\u0438 Telegram.\n\n"
+            "\u0412\u044b\u0431\u0435\u0440\u0438 \u0441\u0443\u043c\u043c\u0443 \u2014 \u043e\u0442\u043a\u0440\u043e\u0435\u0442\u0441\u044f \u0441\u0447\u0451\u0442 \u043d\u0430 \u043e\u043f\u043b\u0430\u0442\u0443:")
+    row = [{"text": "%d \u2b50" % n, "callback_data": "sup:%d" % n} for n in SUPPORT_TIERS]
+    return text, kbd([row])
+
+
+def send_support_invoice(chat_id, uid, stars):
+    try:
+        stars = int(stars)
+    except Exception:
+        stars = 50
+    if stars not in SUPPORT_TIERS:
+        stars = 50
+    payload = "support:%s:%d:%d" % (uid, stars, int(time.time()))
+    return api("sendInvoice", {
+        "chat_id": chat_id,
+        "title": "\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430 \u0442\u0440\u0435\u043d\u0430\u0436\u0451\u0440\u0430",
+        "description": "\u0414\u043e\u0431\u0440\u043e\u0432\u043e\u043b\u044c\u043d\u0430\u044f \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430 \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u00ab\u041f\u0440\u0430\u0432\u043e\u0432\u043e\u0439 \u043c\u0438\u043d\u0438\u043c\u0443\u043c \u0412\u0421 \u0420\u0424\u00bb \u2014 %d \u0437\u0432\u0451\u0437\u0434." % stars,
+        "payload": payload,
+        "provider_token": "",
+        "currency": "XTR",
+        "prices": [{"label": "\u041f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0430", "amount": stars}],
+        "start_parameter": "support%d" % stars,
+    })
+
+
+def handle_payment(chat_id, uid, sp):
+    stars = int(sp.get("total_amount") or 0)
+    payload = str(sp.get("invoice_payload") or "")
+    row = {"uid": int(uid or 0), "amount": stars, "payload": payload,
+           "charge_id": str(sp.get("telegram_payment_charge_id") or ""),
+           "provider_payment_charge_id": str(sp.get("provider_payment_charge_id") or "")}
+    ok = _sb_post("/rest/v1/donations", [row])
+    tg_send(chat_id, "\u2b50 <b>\u0421\u043f\u0430\u0441\u0438\u0431\u043e \u0437\u0430 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u043a\u0443!</b>\n\n\u041f\u043e\u043b\u0443\u0447\u0435\u043d\u043e %d \u0437\u0432\u0451\u0437\u0434 \u2014 \u044d\u0442\u043e \u043f\u043e\u043c\u043e\u0433\u0430\u0435\u0442 \u0440\u0430\u0437\u0432\u0438\u0432\u0430\u0442\u044c \u0442\u0440\u0435\u043d\u0430\u0436\u0451\u0440." % stars)
+    return ok
+
+
 def _recompute_aggregates(st):
     per = st.setdefault("perQ", {})
     answered = right = 0
@@ -760,24 +821,36 @@ def reminder_loop():
 # ---------------------------------------------------------------- dispatch
 HELP = ("Команды:\n"
         "/start — открыть тренажёр\n"
-        "/stats — кратко о прогрессе\n\n"
+        "/stats — кратко о прогрессе\n"
+        "/support — поддержать проект звёздами\n\n"
         "Весь тренажёр — в мини-приложении: темы, экзамен, проблемные вопросы, рейтинг.")
 
 
 def dispatch(update):
     if "callback_query" in update:
         return on_callback(update["callback_query"])
+    if "pre_checkout_query" in update:
+        pcq = update.get("pre_checkout_query") or {}
+        return api("answerPreCheckoutQuery",
+                   {"pre_checkout_query_id": pcq.get("id"), "ok": True})
     msg = update.get("message") or {}
     if not msg:
         return
     chat_id = msg.get("chat", {}).get("id")
     uid = msg.get("from", {}).get("id") or chat_id
+    sp = msg.get("successful_payment")
+    if sp:
+        return handle_payment(chat_id, uid, sp)
     text = (msg.get("text") or "").strip()
     if not text:
         return
     touch_activity(uid, chat_id)
-    cmd = text.split()[0].split("@")[0].lower()
+    parts = text.split()
+    cmd = parts[0].split("@")[0].lower()
     if cmd == "/start":
+        if len(parts) > 1 and parts[1].lower() == "support":
+            body, kb = support_view()
+            return tg_send(chat_id, body, kb)
         body, kb = start_view(uid)
         tg_send(chat_id, body, kb)
     elif cmd in ("/stats", "/progress"):
@@ -788,6 +861,9 @@ def dispatch(update):
         body = ("📊 <b>Твой прогресс</b>\n\n"
                 "Отвечено: <b>%d</b> · верно: <b>%d%%</b>" % (answered, acc))
         tg_send(chat_id, body, app_kbd())
+    elif cmd == "/support":
+        body, kb = support_view()
+        tg_send(chat_id, body, kb)
     elif cmd == "/help":
         tg_send(chat_id, HELP, app_kbd())
     else:
@@ -803,6 +879,12 @@ def on_callback(cq):
     api("answerCallbackQuery", {"callback_query_id": cq.get("id"), "text": ""})
     touch_activity(uid, chat_id)
 
+    if data.startswith("sup:"):
+        try:
+            stars = int(data.split(":", 1)[1])
+        except Exception:
+            stars = 50
+        return send_support_invoice(chat_id, uid, stars)
     if data == "m":
         return tg_send(chat_id, "🎓 Тренажёр полностью в приложении — темы, экзамен и рейтинг.", app_kbd())
     if data.startswith("c:"):
