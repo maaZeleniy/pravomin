@@ -63,9 +63,12 @@ STATS = {}
 
 try:
     with open(os.path.join(BASE, "miniapp.json"), encoding="utf-8") as _f:
-        MINIAPP_URL = (json.load(_f) or {}).get("url", "").rstrip("/")
+        _ma = json.load(_f) or {}
+    MINIAPP_URL = (_ma.get("url") or "").rstrip("/")
+    MINIAPP_COMPACT = _ma.get("compact") or ""
 except Exception:
     MINIAPP_URL = ""
+    MINIAPP_COMPACT = ""
 STATS_LOCK = threading.Lock()
 
 
@@ -598,7 +601,9 @@ def menu_view(uid=None):
             text += "\n✅ Все проблемные разобраны — так держать!"
         text += last_round_text(st)
     rows = []
-    if MINIAPP_URL:
+    if MINIAPP_COMPACT:
+        rows.append([{"text": "🎓 Открыть тренажёр (компактно)", "url": MINIAPP_COMPACT}])
+    elif MINIAPP_URL:
         rows.append([{"text": "📱 Открыть мини-апп (основной)", "web_app": {"url": MINIAPP_URL + "/"}}])
     for c in DATA["categories"]:
         rows.append([{"text": "%s %s (%d)" % (
