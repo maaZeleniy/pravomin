@@ -773,7 +773,7 @@ def category_view(uid, cat_id):
         rows.append([{"text": "%s (%d)" % (
             d.get("short") or d["title"], len(d["questions"])),
             "callback_data": "di:%s:%s" % (cat_id, d["id"])}])
-    rows.append([{"text": "📚 Вся категория (10 вопросов)", "callback_data": "d:%s:" % cat_id}])
+    rows.append([{"text": "🎲 Тренировка по теме (10 вопросов)", "callback_data": "d:%s:" % cat_id}])
     if pc:
         rows.append([{"text": "🔁 Проблемные в категории (%d)" % pc,
                       "callback_data": "pc:%s" % cat_id}])

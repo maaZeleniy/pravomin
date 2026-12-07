@@ -596,7 +596,7 @@ async function prodScenario() {
         assert(findByOnclick(doc, /PV\.openCat\(/).length === 0,
           "список тем раскрыт сразу — ждали свёрнутый вид");
         const head = topicsHead(doc);
-        const headName = head.querySelector(".name");
+        const headName = head.querySelector(".seclabel") || head.querySelector(".name");
         assert(headName && norm(txt(headName)) === "Темы",
           "заголовок списка тем = " + JSON.stringify(headName ? txt(headName) : "") + ", ждали «Темы»");
         assert(head.getAttribute("aria-expanded") === "false",
@@ -652,7 +652,7 @@ async function prodScenario() {
         assertIncludes(at, title, "на экране категории нет её названия");
         const startCards = findByOnclick(doc, /PV\.start\(/);
         assert(startCards.length === 1,
-          "на экране категории " + startCards.length + " кнопок старта, ждали 1 («Вся категория»)");
+          "на экране категории " + startCards.length + " кнопок старта, ждали 1 («Тренировка по теме»)");
         const docCards = findByOnclick(doc, /PV\.openDoc\(/);
         assert(docCards.length === cat.docs.length,
           "на экране категории " + docCards.length + " карточек документов, ждали " + cat.docs.length);
@@ -708,8 +708,8 @@ async function prodScenario() {
       }],
 
       ["прод: старт раунда — 10 вопросов", async function () {
-        const allCard = cardByTitle(doc, "Вся категория");
-        clickEl(allCard, "карточка «Вся категория»");
+        const allCard = cardByTitle(doc, "Тренировка по теме");
+        clickEl(allCard, "карточка «Тренировка по теме»");
         await wait(10);
         assertCounter(doc, 10, "старт раунда");
         const docLine = doc.querySelector("#app .docline");
@@ -829,7 +829,7 @@ async function prodScenario() {
         assert(prodKeys.length === 1, "ключей статистики несколько: " + prodKeys.join(", "));
       }],
 
-      ["прод: «Экзамен» и «Работа над ошибками» стоят рядом", async function () {
+      ["прод: «Экзамен» и «Повторить ошибки» стоят рядом", async function () {
         const resultBig = doc.querySelector("#app .big");
         assert(resultBig, "не на экране результата — проверка порядка кнопок делается после раунда");
         clickEl(findByOnclick(doc, /PV\.home\(/)[0], "кнопка «В меню» на экране результата");
@@ -840,8 +840,8 @@ async function prodScenario() {
         const probCards = findByOnclick(doc, /PV\.problems\(/);
         assert(probCards.length === 1, "после ошибок на главной нет карточки работы над ошибками");
         assert(exam[0].nextElementSibling === probCards[0],
-          "«Работа над ошибками» стоит не сразу под «Экзаменом» — кнопки запуска вопросов должны быть рядом");
-        assertIncludes(txt(probCards[0]), "Работа над ошибками", "карточка ошибок называется не «Работа над ошибками»");
+          "«Повторить ошибки» стоит не сразу под «Экзаменом» — кнопки запуска вопросов должны быть рядом");
+        assertIncludes(txt(probCards[0]), "Повторить ошибки", "карточка ошибок называется не «Повторить ошибки»");
       }],
 
       ["прод: «Что нового» открывается", async function () {
@@ -948,7 +948,7 @@ async function previewScenario() {
         await openTopics(doc);
         clickEl(cardByTitle(doc, title), "карточка категории «" + title + "»");
         await wait(10);
-        clickEl(cardByTitle(doc, "Вся категория"), "карточка «Вся категория»");
+        clickEl(cardByTitle(doc, "Тренировка по теме"), "карточка «Тренировка по теме»");
         await wait(10);
         assertCounter(doc, 10, "превью: старт раунда");
         const result = await playQuizToResult(ctx);

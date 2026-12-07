@@ -78,6 +78,72 @@
   .progress i{display:block;height:100%;background:var(--btn);border-radius:99px;transition:width .25s ease}
   .bar{display:flex;align-items:center;gap:10px;margin-bottom:6px}
   .back{border:0;background:transparent;color:var(--link);font-size:15px;padding:6px 0;cursor:pointer}
+  /* хлебные крошки: путь до экрана, не у самого края */
+  .crumbs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12.5px;color:var(--hint);margin:16px 0 2px;line-height:1.2}
+  .crumbs a{color:var(--hint);text-decoration:none;padding:5px 2px;border-radius:8px;cursor:pointer}
+  .crumbs a:active{background:var(--icon-bg)}
+  .crumbs .sep{opacity:.55}
+  .crumbs .cur{color:var(--text);font-weight:600;padding:5px 0}
+  /* заголовок-раздел (Темы, Документы) — не похож на карточку */
+  .sec{display:flex;align-items:center;gap:8px;margin:18px 4px 6px;user-select:none;cursor:pointer}
+  .sec.static{cursor:default}
+  .sec .seclabel{font-size:11.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--hint);font-weight:700}
+  .sec .secmeta{margin-left:auto;font-size:12px;color:var(--hint)}
+  .sec .chev{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--hint);
+    font-size:14px;transition:transform .18s ease}
+  .sec .chev.open{transform:rotate(180deg)}
+  /* карточки тем — крупнее и цветнее обычных строк */
+  .themecard{display:flex;align-items:center;gap:13px;background:var(--bg2);border:1px solid var(--line);
+    border-radius:16px;padding:13px 15px;margin:8px 0;cursor:pointer;
+    transition:transform .1s ease, background .2s ease}
+  .themecard:active{transform:scale(.985)}
+  .themecard .tic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;
+    justify-content:center;font-size:22px;flex:none}
+  /* главное действие темы (микс) — заполненная кнопка */
+  .mixbtn{display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:16px;padding:14px 16px;
+    margin:12px 0 4px;background:var(--btn);color:var(--btnText);cursor:pointer;text-align:left}
+  .mixbtn:active{transform:scale(.985)}
+  .mixbtn .mico{font-size:22px;flex:none}
+  .mixbtn .name{color:var(--btnText);font-size:16px}
+  .mixbtn .meta{color:var(--btnText);opacity:.85;font-size:12.5px;margin-top:2px}
+  .mixbtn .arrow{color:var(--btnText);opacity:.8}
+  /* «повторить ошибки» — второстепенное действие, пунктир */
+  .revisit{display:flex;align-items:center;gap:12px;background:transparent;border:1px dashed var(--line);
+    border-radius:16px;padding:11px 14px;margin:8px 0;cursor:pointer}
+  .revisit:active{transform:scale(.985)}
+  .revisit .icon{width:34px;height:34px;font-size:18px;border-radius:10px}
+  .revisit .name{font-size:14.5px}
+  /* строки документов */
+  .docrow{display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);
+    border-radius:16px;padding:13px 15px;margin:8px 0;cursor:pointer;position:relative;overflow:hidden;
+    transition:transform .1s ease, background .2s ease}
+  .docrow:active{transform:scale(.985)}
+  .docrow .drail{position:absolute;left:0;top:0;bottom:0;width:3px}
+  /* нижняя кнопка «Назад» — подальше от системного крестика */
+  .backspace{height:72px}
+  .backbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;justify-content:flex-start;
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom));pointer-events:none;
+    background:linear-gradient(to top, var(--bg) 62%, transparent)}
+  .backbar button{pointer-events:auto;border:1px solid var(--line);background:var(--bg2);color:var(--text);
+    border-radius:999px;padding:11px 18px;font-size:14px;font-weight:650;cursor:pointer;
+    box-shadow:0 6px 20px rgba(0,0,0,.22)}
+  .backbar button:active{transform:scale(.97)}
+  /* выход из раунда — внизу, а не рядом с закрытием приложения */
+  .quits{text-align:center;margin-top:18px}
+  .quit{border:0;background:transparent;color:var(--hint);font-size:13px;padding:10px 14px;cursor:pointer}
+  .quit:active{color:var(--text)}
+  /* мягкие появления экранов и карточек */
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  #app > *{animation:rise .24s cubic-bezier(.2,.7,.3,1) both}
+  #app > *:nth-child(2){animation-delay:.02s}
+  #app > *:nth-child(3){animation-delay:.04s}
+  #app > *:nth-child(4){animation-delay:.06s}
+  #app > *:nth-child(5){animation-delay:.08s}
+  #app > *:nth-child(6){animation-delay:.1s}
+  #app > *:nth-child(7){animation-delay:.12s}
+  #app > *:nth-child(n+8){animation-delay:.14s}
+  .card,.themecard,.docrow,.mixbtn,.revisit,.opt,.btn,.lvlbtn{transition:transform .1s ease, background .2s ease}
+  @media (prefers-reduced-motion: reduce){#app > *{animation:none!important}}
   .counter{color:var(--hint);font-size:13px;margin-left:auto}
   .big{font-size:44px;font-weight:800;letter-spacing:-.03em}
   .center{text-align:center}
@@ -512,6 +578,20 @@
     if(S.screen==='changelog') return renderChangelog();
   }
 
+  var CAT_HUES={general:215,kadry:275,pay:145,social:30,pensii:345,discipline:50,ustavy:190,oborona:90,pravo:0};
+  function crumbs(items){
+    var h='<div class="crumbs">';
+    items.forEach(function(it,i){
+      if(i) h+='<span class="sep">›</span>';
+      if(it.onclick && i<items.length-1) h+='<a onclick="'+it.onclick+'">'+esc(it.label)+'</a>';
+      else h+='<span class="cur">'+esc(it.label)+'</span>';
+    });
+    return h+'</div>';
+  }
+  function bottomBack(label, onclick){
+    return '<div class="backspace"></div><div class="backbar"><button onclick="'+onclick+'">← '+esc(label)+'</button></div>';
+  }
+
   function renderHome(){
     var total=DATA.categories.reduce(function(s,c){return s+qCount(c);},0);
     var acc=pct(S.stats.right,S.stats.answered);
@@ -531,31 +611,30 @@
        '</div>';
     h+=renderBoard();
     h+='<div style="height:6px"></div>';
-    /* темы — под раскрываемым списком (по умолчанию свёрнут) */
+    /* темы — раскрываемый раздел, визуально не похож на кнопку */
     var catsTotal=DATA.categories.reduce(function(s,c){ return s+qCount(c); },0);
     var catsOpen=!!S.catsOpen;
-    h+='<div class="card tap acc-head" role="button" tabindex="0" aria-expanded="'+(catsOpen?'true':'false')+'" onclick="PV.toggleCats()">'+
-       '<div class="row"><div class="icon">📚</div>'+
-       '<div class="grow"><div class="name">Темы</div>'+
-       '<div class="meta">'+catsTotal+' '+plural(catsTotal,'вопрос','вопроса','вопросов')+' · '+(catsOpen?'свернуть':'раскрыть')+'</div></div>'+
-       '<div class="chev'+(catsOpen?' open':'')+'" aria-hidden="true">▾</div></div></div>';
+    h+='<div class="sec" role="button" tabindex="0" aria-expanded="'+(catsOpen?'true':'false')+'" onclick="PV.toggleCats()">'+
+       '<span class="seclabel">Темы</span><span class="secmeta">'+catsTotal+' '+plural(catsTotal,'вопрос','вопроса','вопросов')+' · '+(catsOpen?'свернуть':'раскрыть')+'</span>'+
+       '<span class="chev'+(catsOpen?' open':'')+'" aria-hidden="true">▾</span></div>';
     if(catsOpen){
       DATA.categories.forEach(function(c){
-        var n=qCount(c);
-        h+='<div class="card tap" onclick="PV.openCat(\''+esc(c.id)+'\')"><div class="row">'+
-           '<div class="icon">'+(c.icon||'📘')+'</div><div class="grow"><div class="name">'+esc(c.title)+'</div>'+
+        var n=qCount(c); var hue=CAT_HUES[c.id]||210;
+        h+='<div class="themecard" onclick="PV.openCat(\''+esc(c.id)+'\')">'+
+           '<div class="tic" style="background:hsla('+hue+',65%,55%,.16)">'+(c.icon||'📘')+'</div>'+
+           '<div class="grow"><div class="name">'+esc(c.title)+'</div>'+
            '<div class="meta">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div></div>'+
-           '<div class="arrow">›</div></div></div>';
+           '<div class="arrow">›</div></div>';
       });
     }
-    h+='<div class="card tap" onclick="PV.exam()"><div class="row"><div class="icon">🎯</div>'+
-       '<div class="grow"><div class="name">Экзамен</div><div class="meta">10 случайных вопросов из всех категорий</div></div><div class="arrow">›</div></div></div>';
-    /* обе карточки запускают раунд вопросов — стоят рядом */
+    h+='<div class="sec static"><span class="seclabel">Тренировка</span></div>';
+    h+='<div class="mixbtn" onclick="PV.exam()"><span class="mico">🎯</span>'+
+       '<span class="grow"><span class="name">Экзамен</span>'+
+       '<span class="meta">10 случайных вопросов из всех тем · тест начнётся сразу</span></span><span class="arrow">›</span></div>';
     if(prAll){
-      h+='<div class="card tap" onclick="PV.problems()"><div class="row"><div class="icon">🔁</div>'+
-         '<div class="grow"><div class="name">Работа над ошибками</div>'+
-         '<div class="meta">'+prAll+' '+plural(prAll,'вопрос','вопроса','вопросов')+' с ошибками. Закрываются двумя верными ответами подряд</div></div>'+
-         '<div class="arrow">›</div></div></div>';
+      h+='<div class="revisit" onclick="PV.problems()"><div class="row"><div class="icon">🔁</div>'+
+         '<div class="grow"><div class="name">Повторить ошибки</div>'+
+         '<div class="meta">'+prAll+' '+plural(prAll,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
     }
     h+='<div class="foot">'+syncStatusText()+'</div>';
     h+='<div class="foot">Банк: '+total+' вопросов. Нормы — по действующим редакциям документов; перед применением сверяйся с официальным текстом.</div>';
@@ -624,8 +703,7 @@
   }
   function renderChangelog(){
     var h='';
-    h+='<div class="bar"><button class="back" onclick="PV.home()">‹ Назад</button>'+
-       '<div class="counter">v'+VER_DISPLAY+'</div></div>';
+    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:'Что нового'}]);
     h+='<div class="title" style="margin-top:2px">Что нового</div>';
     h+='<div class="subtitle">Коротко об изменениях в последних версиях.</div>';
     if(PREVIEW){
@@ -648,7 +726,7 @@
   function renderProfile(){
     var mode=S.profile.mode||'auto';
     var h='';
-    h+='<button class="back" onclick="PV.home()">‹ Назад</button>';
+    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:'Имя в рейтинге'}]);
     h+='<div class="title">Имя в рейтинге</div>';
     h+='<div class="subtitle">Так тебя увидят другие участники в таблице лидеров.</div>';
     var autoName='—';
@@ -675,7 +753,9 @@
     var lv={1:0,2:0,3:0};
     d.questions.forEach(function(q){ lv[Number(q.level||1)]=(lv[Number(q.level||1)]||0)+1; });
     var h='';
-    h+='<button class="back" onclick="PV.openCat(\''+esc(c.id)+'\')">‹ '+esc(c.title)+'</button>';
+    h+=crumbs([{label:'Главная',onclick:'PV.home()'},
+               {label:c.title,onclick:'PV.openCat(\''+esc(c.id)+'\')'},
+               {label:(d.short||d.title)}]);
     h+='<div class="title" style="font-size:19px;line-height:1.3">'+esc(d.label||d.short||d.title)+'</div>';
     h+='<div class="subtitle" style="font-size:13px">'+esc((d.redaction?d.redaction+' · ':'')+n+' '+plural(n,'вопрос','вопроса','вопросов'))+'</div>';
     if(d.summary) h+='<div class="card"><div class="name">О документе</div><div class="docinfo">'+esc(d.summary)+'</div></div>';
@@ -689,32 +769,37 @@
     if(lv[2]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',2)">⭐ <b>Со звёздочкой</b> · '+lv[2]+'</button>';
     if(lv[3]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',3)">🔥 <b>Ультра</b> · '+lv[3]+'</button>';
     h+='<button class="lvlbtn" onclick="PV.start(\''+esc(c.id)+'\',\''+esc(d.id)+'\')">📚 <b>Все вопросы подряд</b> · '+n+'</button>';
+    h+=bottomBack('К теме','PV.openCat(\''+esc(c.id)+'\')');
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
   function renderCat(){
     var c=catById(S.cat); if(!c){ S.screen='home'; return renderHome(); }
     var n=qCount(c);
+    var hue=CAT_HUES[c.id]||210;
     var h='';
-    h+='<button class="back" onclick="PV.home()">‹ Назад</button>';
+    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:c.title}]);
     h+='<div class="title">'+esc(c.icon||'')+' '+esc(c.title)+'</div>';
-    h+='<div class="subtitle">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' — выбери документ или пройди всю категорию</div>';
-    h+='<div class="card tap" onclick="PV.start(\''+esc(c.id)+'\',null)"><div class="row"><div class="icon">📚</div>'+
-       '<div class="grow"><div class="name">Вся категория</div><div class="meta">10 вопросов: сначала ошибки, потом новые</div></div><div class="arrow">›</div></div></div>';
+    h+='<div class="subtitle">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div>';
+    h+='<div class="mixbtn" onclick="PV.start(\''+esc(c.id)+'\',null)"><span class="mico" style="width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:hsla('+hue+',65%,55%,.3)">🎲</span>'+
+       '<span class="grow"><span class="name">Тренировка по теме</span>'+
+       '<span class="meta">10 случайных вопросов · тест начнётся сразу</span></span><span class="arrow">›</span></div>';
     var pc=problemsList(c.id,null).length;
     if(pc){
-      h+='<div class="card tap" onclick="PV.problemsHere(\''+esc(c.id)+'\',null)"><div class="row"><div class="icon">🔁</div>'+
-         '<div class="grow"><div class="name">Работа над ошибками в категории</div><div class="meta">'+pc+' '+plural(pc,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
+      h+='<div class="revisit" onclick="PV.problemsHere(\''+esc(c.id)+'\',null)"><div class="row"><div class="icon">🔁</div>'+
+         '<div class="grow"><div class="name">Повторить ошибки</div><div class="meta">'+pc+' '+plural(pc,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
     }
+    h+='<div class="sec static"><span class="seclabel">Документы</span><span class="secmeta">'+c.docs.length+'</span></div>';
     c.docs.forEach(function(d){
       var dlabel=esc(d.label||d.short||d.title);
       var dextra=(d.redaction?esc(d.redaction)+' · ':'')+(d.repealed?'утратил силу · ':'')+
                  d.questions.length+' '+plural(d.questions.length,'вопрос','вопроса','вопросов');
-      h+='<div class="card tap" onclick="PV.openDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\')"><div class="row">'+
-         '<div class="icon">📄</div><div class="grow"><div class="name" style="font-size:14px;line-height:1.35">'+dlabel+'</div>'+
-         '<div class="meta">'+dextra+'</div></div>'+
-         '<div class="arrow">›</div></div></div>';
+      h+='<div class="docrow" onclick="PV.openDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\')">'+
+         '<div class="drail" style="background:hsla('+hue+',65%,55%,.6)"></div>'+
+         '<div class="grow"><div class="name" style="font-size:14px;line-height:1.35">'+dlabel+'</div>'+
+         '<div class="meta">'+dextra+'</div></div><div class="arrow">›</div></div>';
     });
+    h+=bottomBack('Назад','PV.home()');
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
@@ -749,14 +834,15 @@
       var probs=pool.filter(function(q){ return isProblem(S.stats.perQ[q.id]); });
       return shuffle(probs).slice(0,10);
     }
-    var probs=[], unseen=[], rest=[];
+    var unseen=[], rest=[];
     pool.forEach(function(q){
       var pq=S.stats.perQ[q.id];
-      if(isProblem(pq)) probs.push(q);
-      else if(!pq || !pq.a) unseen.push(q);
+      if(isProblem(pq)) return;              // ошибки — только через отдельный режим
+      if(!pq || !pq.a) unseen.push(q);
       else rest.push(q);
     });
-    var chosen = shuffle(probs).concat(shuffle(unseen)).concat(shuffle(rest)).slice(0,10);
+    var chosen = shuffle(unseen).concat(shuffle(rest)).slice(0,10);
+    if(!chosen.length) chosen = shuffle(pool).slice(0,10);
     return shuffle(chosen);
   }
   function startQuiz(catId, docId, mode, level){
@@ -782,8 +868,7 @@
     if(!q){ S.screen='result'; return renderResult(); }
     var answered=S.sel>=0;
     var h='';
-    h+='<div class="bar"><button class="back" onclick="PV.home()">‹ Выход</button>'+
-       '<div class="counter">'+(S.i+1)+' / '+S.qs.length+'</div></div>';
+    h+='<div class="bar"><div class="grow"></div><div class="counter">'+(S.i+1)+' / '+S.qs.length+'</div></div>';
     h+='<div class="progress"><i style="width:'+((S.i)/S.qs.length*100)+'%"></i></div>';
     h+=docMetaHtml(q);
     h+='<div class="q">'+esc(q.q)+'</div>';
@@ -810,6 +895,7 @@
       h+='<div class="fb-wrap"><a class="fb-link" style="font-size:12px;padding:6px 12px" href="#" onclick="PV.feedback(\'disagree\');return false">Не согласны с ответом? Напишите нам</a></div>';
       h+='<button class="btn" onclick="PV.next()">'+(last?'Результат':'Дальше')+'</button>';
     }
+    h+='<div class="quits"><button class="quit" onclick="PV.home()">× Выйти из раунда</button></div>';
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
@@ -852,8 +938,7 @@
   }
   function renderFeedback(){
     var h='';
-    h+='<div class="bar"><button class="back" onclick="PV.fbBack()">‹ Назад</button>'+
-       '<div class="counter">Обратная связь</div></div>';
+    h+=crumbs([{label:'Назад',onclick:'PV.fbBack()'},{label:'Обратная связь'}]);
     if(S.fbSent){
       h+='<div class="card fb-ok"><div style="font-size:34px;line-height:1">✅</div>'+
          '<div class="name" style="margin-top:8px">Спасибо!</div>'+
@@ -893,7 +978,7 @@
     var resolved=resolvedTotal();
     var tone = acc>=80?'good':(acc>=50?'':'bad');
     var h='';
-    h+='<button class="back" onclick="PV.home()">‹ В меню</button>';
+    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:(S.roundTitle||'Результат')}]);
     h+='<div class="card center"><div class="meta">'+esc(S.roundTitle||'Результат')+'</div>'+
        '<div class="big '+(tone==='good'?'good':(tone==='bad'?'bad':''))+'">'+right+' / '+total+'</div>'+
        '<div class="meta">'+acc+'% верных · '+(acc>=80?'отлично':(acc>=50?'продолжай тренировку':'повтори материал'))+'</div>'+
