@@ -336,6 +336,13 @@ def resolved_total(uid):
 
 # ------------------------------------------------- синхронизация через Supabase
 SYNC_PATH = os.path.join(BASE, "sync.json")
+
+APP_VERSION = "dev"
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "VERSION"), encoding="utf-8") as _vf:
+        APP_VERSION = _vf.read().strip()
+except Exception:
+    pass
 try:
     with open(SYNC_PATH, encoding="utf-8") as _f:
         SYNC = json.load(_f)
@@ -823,7 +830,8 @@ HELP = ("Команды:\n"
         "/start — открыть тренажёр\n"
         "/stats — кратко о прогрессе\n"
         "/support — поддержать проект звёздами\n\n"
-        "Весь тренажёр — в мини-приложении: темы, экзамен, проблемные вопросы, рейтинг.")
+        "Весь тренажёр — в мини-приложении: темы, экзамен, проблемные вопросы, рейтинг.\n"
+        "Версия: %s" % APP_VERSION)
 
 
 def dispatch(update):
