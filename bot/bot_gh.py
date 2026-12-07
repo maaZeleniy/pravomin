@@ -31,12 +31,28 @@ import urllib.request
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(BASE)
-DATA_PATH = os.path.join(BASE, "bank.json")
+# В релизной ветке банк лежит рядом (bot/bank.json), в дереве исходников —
+# в app/questions.json после сборки. BOT_BANK позволяет указать файл явно.
+def _pick_bank():
+    cands = [os.environ.get("BOT_BANK") or "",
+             os.path.join(BASE, "bank.json"),
+             os.path.join(PROJ, "app", "questions.json")]
+    for c in cands:
+        if c and os.path.exists(c):
+            return c
+    return os.path.join(BASE, "bank.json")
+
+
+DATA_PATH = _pick_bank()
 GH_REPO = os.environ.get("GH_REPO", "maaZeleniy/pravomin-bot")
 GH_TOKEN = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
 GH_BRANCH = os.environ.get("BOT_STATE_BRANCH", "bot-state")
 GH_PATH = "state.json"
 SUPABASE_SECRET = os.environ.get("SUPABASE_SECRET") or ""
+# тестовый (staging) бот: не трогает прогресс, отзывы и оплату
+TEST_MODE = os.environ.get("BOT_TEST_MODE") == "1"
+# таблица состояния: прод — bot_state, staging — bot_state_stg
+STATE_TABLE = os.environ.get("BOT_STATE_TABLE", "bot_state")
 CTX = ssl._create_unverified_context()
 ROUND_LIMIT = 10
 
@@ -67,6 +83,8 @@ try:
         MINIAPP_URL = (json.load(_f) or {}).get("url", "").rstrip("/")
 except Exception:
     MINIAPP_URL = ""
+# staging-бот ведёт на тестовую сборку мини-аппа
+MINIAPP_URL = (os.environ.get("MINIAPP_URL") or MINIAPP_URL).rstrip("/")
 STATS_LOCK = threading.Lock()
 
 
@@ -160,7 +178,7 @@ def _supabase_state_rest(path, method="GET", body=None, prefer=None):
 
 
 def load_stats():
-    rows = _supabase_state_rest("/rest/v1/bot_state?select=uid,state")
+    rows = _supabase_state_rest("/rest/v1/%s?select=uid,state" % STATE_TABLE)
     if not isinstance(rows, list):
         return {}
     out = {}
@@ -187,7 +205,7 @@ def _flush_state():
             continue
     if not items:
         return
-    res = _supabase_state_rest("/rest/v1/bot_state?on_conflict=uid", method="POST",
+    res = _supabase_state_rest("/rest/v1/%s?on_conflict=uid" % STATE_TABLE, method="POST",
                                body=items,
                                prefer="resolution=merge-duplicates,return=minimal")
     if res is not None:
@@ -478,7 +496,7 @@ def _fb_issue_body(r):
 
 
 def feedback_sync():
-    if not SB_URL or not (os.environ.get("SUPABASE_SECRET") or ""):
+    if TEST_MODE or not SB_URL or not (os.environ.get("SUPABASE_SECRET") or ""):
         return
     # новые отзывы -> обезличенные GitHub issues
     rows = _fb_rest("/rest/v1/feedback?select=id,kind,text,question_id,question_text,selected,correct"
@@ -546,6 +564,9 @@ def support_view():
 
 
 def send_support_invoice(chat_id, uid, stars):
+    if TEST_MODE:
+        tg_send(chat_id, "\U0001f6e0 Тестовый режим: оплата отключена.")
+        return {}
     try:
         stars = int(stars)
     except Exception:
@@ -595,6 +616,8 @@ def _recompute_aggregates(st):
 
 def sync_pull():
     """Прогресс берём из Supabase — единственного источника правды."""
+    if TEST_MODE:
+        return
     rows = _sb_get("/rest/v1/states?select=uid,state,name,anon,answered,correct,day_streak,last_active")
     changed = False
     for r in rows:
