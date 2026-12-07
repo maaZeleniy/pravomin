@@ -2,6 +2,12 @@ name: pravomin-bot
 
 # Бот работает с КОДОМ ИЗ ВЕТКИ release — не из main.
 # Изменения на main не влияют на прод-бота, пока их не выпустит tools/release.sh.
+#
+# Порядок шагов важен:
+#  1) проверка кода,
+#  2) smoke-запуск на 90 секунд — падает workflow, если бот не стартовал
+#     (по этому шагу tools/release.sh понимает, что релиз живой),
+#  3) длинный прогон с самопродлением.
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -24,6 +30,32 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: release
+      - name: Проверка кода
+        run: |
+          set -e
+          python3 -m py_compile bot/bot_gh.py
+          echo "BOT_VERSION=$(cat VERSION 2>/dev/null || echo unknown)"
+          echo "BOT_START=$(date -u +%FT%TZ)"
+      - name: Smoke-запуск бота
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
+        run: |
+          set +e
+          timeout -s TERM 90 python3 bot/bot_gh.py --poll > /tmp/bot_smoke.log 2>&1
+          CODE=$?
+          tail -n 60 /tmp/bot_smoke.log
+          if [ "$CODE" != "124" ]; then
+            echo "::error::бот не дожил до 90 секунд, код $CODE"
+            exit 1
+          fi
+          if grep -qE 'Traceback|dispatch error' /tmp/bot_smoke.log; then
+            echo "::error::в smoke-логе есть исключения"
+            exit 1
+          fi
+          echo "smoke ok"
       - name: Run bot
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
@@ -32,9 +64,6 @@ jobs:
           SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
         run: |
           set +e
-          python3 -m py_compile bot/bot_gh.py
-          echo "BOT_VERSION=$(cat VERSION 2>/dev/null || echo unknown)"
-          echo "BOT_START=$(date -u +%FT%TZ)"
           timeout -s TERM 21000 python3 bot/bot_gh.py --poll
           CODE=$?
           echo "bot exit code: $CODE"
