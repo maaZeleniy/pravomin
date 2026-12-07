@@ -22,9 +22,9 @@
   }
   @media (prefers-color-scheme: light){
     :root{
-      --bg:#ffffff; --bg2:#eef3fa; --text:#101724; --hint:#5d6b80;
+      --bg:#ffffff; --bg2:#e8f0fc; --text:#101724; --hint:#59626f;
       --link:#2b6de3; --btn:#2b6de3; --btnText:#ffffff;
-      --line: rgba(28,52,92,.13); --icon-bg: rgba(40,74,140,.08);
+      --line: rgba(30,60,110,.18); --icon-bg: rgba(40,74,140,.10);
     }
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -43,7 +43,7 @@
   .acc-head .chev.open{transform:rotate(180deg)}
   .row{display:flex;align-items:center;gap:12px}
   .grow{flex:1;min-width:0}
-  .icon{font-size:22px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;
+  .icon{font-size:21px;line-height:1;width:40px;height:40px;display:flex;align-items:center;justify-content:center;
     background:var(--icon-bg);border-radius:12px;flex:none}
   .name{font-weight:650;font-size:16px}
   .meta{color:var(--hint);font-size:13px;margin-top:3px}
@@ -80,15 +80,15 @@
   .back{border:0;background:transparent;color:var(--link);font-size:15px;padding:6px 0;cursor:pointer}
   /* хлебные крошки: путь до экрана, не у самого края */
   /* верхняя навигация: «назад» + хлебные крошки вместе */
-  .topnav{display:flex;align-items:center;gap:10px;margin:16px 0 6px;min-height:38px}
-  .navback{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);
-    color:var(--text);font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;
-    flex:none;cursor:pointer;padding:0 0 2px}
+  .topnav{display:flex;align-items:center;gap:9px;margin:16px 0 12px;min-height:34px}
+  .navback{width:34px;height:34px;border-radius:11px;border:1px solid var(--line);background:var(--bg2);
+    color:var(--text);font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;
+    flex:none;cursor:pointer;padding:0 1px 1px 0}
   .navback:active{transform:scale(.94);background:var(--icon-bg)}
-  .crumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--hint);line-height:1.25;min-width:0}
-  .crumbs a{color:var(--link);text-decoration:none;padding:4px 2px;border-radius:8px;cursor:pointer}
+  .crumbs{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13px;color:var(--hint);line-height:1.25;min-width:0}
+  .crumbs a{color:var(--link);text-decoration:none;padding:4px 1px;border-radius:8px;cursor:pointer}
   .crumbs a:active{background:var(--icon-bg)}
-  .crumbs .sep{opacity:.45;font-size:12px}
+  .crumbs .sep{width:3px;height:3px;border-radius:50%;background:var(--hint);opacity:.55;flex:none}
   .crumbs .cur{color:var(--text);font-weight:600;padding:4px 0}
   /* заголовок-раздел (Темы, Документы) — не похож на карточку */
   /* заголовок-раздел: «Темы» — заметная строка, но не карточка темы */
@@ -102,19 +102,20 @@
   .sec .chev{width:26px;height:26px;border-radius:9px;display:flex;align-items:center;justify-content:center;
     color:var(--text);background:var(--icon-bg);font-size:14px;transition:transform .18s ease}
   .sec .chev.open{transform:rotate(180deg)}
+  .themesbody{overflow:hidden;max-height:0;transition:max-height .26s ease}
   /* карточки тем — крупнее и цветнее обычных строк */
   .themecard{display:flex;align-items:center;gap:13px;background:var(--bg2);border:1px solid var(--line);
     border-radius:16px;padding:13px 15px;margin:8px 0;cursor:pointer;
     transition:transform .1s ease, background .2s ease}
   .themecard:active{transform:scale(.985)}
   .themecard .tic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;
-    justify-content:center;font-size:22px;flex:none}
+    justify-content:center;font-size:21px;line-height:1;flex:none}
   /* главное действие темы (микс) — заполненная кнопка */
   .mixbtn{display:flex;align-items:center;gap:13px;width:100%;border:1px solid rgba(110,150,255,.24);
     border-radius:16px;padding:13px 15px;margin:12px 0 4px;background:rgba(110,150,255,.10);
     color:var(--text);cursor:pointer;text-align:left}
   .mixbtn:active{transform:scale(.985);background:rgba(110,150,255,.15)}
-  .mixbtn .mico{font-size:21px;flex:none;width:40px;height:40px;border-radius:12px;
+  .mixbtn .mico{font-size:20px;line-height:1;flex:none;width:40px;height:40px;border-radius:12px;
     display:flex;align-items:center;justify-content:center;background:rgba(110,150,255,.16)}
   .mixbtn .name{color:var(--text);font-size:16px;display:block}
   .mixbtn .meta{color:var(--hint);font-size:12.5px;margin-top:3px;display:block}
@@ -123,7 +124,7 @@
   .revisit{display:flex;align-items:center;gap:12px;background:transparent;border:1px dashed var(--line);
     border-radius:16px;padding:11px 14px;margin:8px 0;cursor:pointer}
   .revisit:active{transform:scale(.985)}
-  .revisit .icon{width:34px;height:34px;font-size:18px;border-radius:10px}
+  .revisit .icon{width:34px;height:34px;font-size:17px;line-height:1;border-radius:10px}
   .revisit .name{font-size:14.5px}
   /* строки документов */
   .docrow{display:flex;align-items:center;gap:12px;background:var(--bg2);border:1px solid var(--line);
@@ -145,17 +146,17 @@
   .quit{border:0;background:transparent;color:var(--hint);font-size:13px;padding:10px 14px;cursor:pointer}
   .quit:active{color:var(--text)}
   /* мягкие появления экранов и карточек */
-  @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  #app > *{animation:rise .24s cubic-bezier(.2,.7,.3,1) both}
-  #app > *:nth-child(2){animation-delay:.02s}
-  #app > *:nth-child(3){animation-delay:.04s}
-  #app > *:nth-child(4){animation-delay:.06s}
-  #app > *:nth-child(5){animation-delay:.08s}
-  #app > *:nth-child(6){animation-delay:.1s}
-  #app > *:nth-child(7){animation-delay:.12s}
-  #app > *:nth-child(n+8){animation-delay:.14s}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  #app > *{animation:rise .3s cubic-bezier(.22,.72,.28,1) both}
+  #app > *:nth-child(2){animation-delay:.025s}
+  #app > *:nth-child(3){animation-delay:.05s}
+  #app > *:nth-child(4){animation-delay:.075s}
+  #app > *:nth-child(5){animation-delay:.1s}
+  #app > *:nth-child(6){animation-delay:.125s}
+  #app > *:nth-child(7){animation-delay:.15s}
+  #app > *:nth-child(n+8){animation-delay:.17s}
   .card,.themecard,.docrow,.mixbtn,.revisit,.opt,.btn,.lvlbtn{transition:transform .1s ease, background .2s ease}
-  @media (prefers-reduced-motion: reduce){#app > *{animation:none!important}}
+  .themesbody{animation:none!important}
   .counter{color:var(--hint);font-size:13px;margin-left:auto}
   .big{font-size:44px;font-weight:800;letter-spacing:-.03em}
   .center{text-align:center}
@@ -541,8 +542,8 @@
     /* гарантированный контраст карточек: чуть светлее фона в тёмной теме */
     if(dark){ if(lum(card)-lum(page) < 0.045){ card=hexRGB(mix(page,[255,255,255],0.09)); } }
     else    { if(lum(page)-lum(card) < 0.02){ card=hexRGB(mix(page,[0,0,0],0.05)); } }
-    /* в светлой теме не серый secondary_bg, а мягкий голубой оттенок */
-    if(!dark) card = hexRGB(mix(card, [232,240,251], 0.7));
+    /* в светлой теме карточки — мягкий голубой, но заметный на белом */
+    if(!dark) card = hexRGB(mix(page, [214,228,246], 0.55));
     r.setProperty('--bg',mix(page,page,0));
     r.setProperty('--bg2',mix(card,card,0));
     if(t.text_color) r.setProperty('--text',t.text_color);
@@ -551,8 +552,10 @@
     if(t.button_color) r.setProperty('--btn',t.button_color);
     if(t.button_text_color) r.setProperty('--btnText',t.button_text_color);
     var txt=hexRGB(t.text_color)||hexRGB(dark?'#eef1f5':'#111827');
-    r.setProperty('--line', rgba(txt, dark?0.14:0.10));
-    r.setProperty('--icon-bg', rgba(txt, dark?0.10:0.06));
+    r.setProperty('--line', dark?rgba(txt,0.14):'rgba(30,60,110,.18)');
+    r.setProperty('--icon-bg', dark?rgba(txt,0.10):'rgba(40,74,140,.10)');
+    /* светлая тема: вторичный текст темнее телеграмовского серого, иначе всё сливается */
+    if(!dark) r.setProperty('--hint', hexRGB(mix(hexRGB(mix(txt, page, 0.30)), [92,108,130], 0.35)));
     try{
       if(tg.setHeaderColor) tg.setHeaderColor(toHex(page));
       if(tg.setBackgroundColor) tg.setBackgroundColor(toHex(page));
@@ -596,7 +599,7 @@
   function crumbs(items){
     var h='<div class="crumbs">';
     items.forEach(function(it,i){
-      if(i) h+='<span class="sep">/</span>';
+      if(i) h+='<span class="sep"></span>';
       if(it.onclick && i<items.length-1) h+='<a onclick="'+it.onclick+'">'+esc(it.label)+'</a>';
       else h+='<span class="cur">'+esc(it.label)+'</span>';
     });
@@ -604,6 +607,22 @@
   }
   function topnav(backOnclick, backLabel, items){
     return '<div class="topnav"><button class="navback" aria-label="'+esc(backLabel)+'" onclick="'+backOnclick+'">‹</button>'+crumbs(items)+'</div>';
+  }
+  function themesMeta(open){
+    var n=DATA.categories.reduce(function(s,c){return s+qCount(c);},0);
+    return n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+(open?'свернуть':'раскрыть');
+  }
+  function themesListHtml(){
+    var h='';
+    DATA.categories.forEach(function(c){
+      var n=qCount(c); var hue=CAT_HUES[c.id]||210;
+      h+='<div class="themecard" onclick="PV.openCat(\''+esc(c.id)+'\')">'+
+         '<div class="tic" style="background:hsla('+hue+',65%,55%,.16)">'+(c.icon||'📘')+'</div>'+
+         '<div class="grow"><div class="name">'+esc(c.title)+'</div>'+
+         '<div class="meta">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div></div>'+
+         '<div class="arrow">›</div></div>';
+    });
+    return h;
   }
 
   function renderHome(){
@@ -628,19 +647,10 @@
     /* темы — раскрываемый раздел, визуально не похож на кнопку */
     var catsTotal=DATA.categories.reduce(function(s,c){ return s+qCount(c); },0);
     var catsOpen=!!S.catsOpen;
-    h+='<div class="sec" role="button" tabindex="0" aria-expanded="'+(catsOpen?'true':'false')+'" onclick="PV.toggleCats()">'+
-       '<span class="seclabel">Темы</span><span class="secmeta">'+catsTotal+' '+plural(catsTotal,'вопрос','вопроса','вопросов')+' · '+(catsOpen?'свернуть':'раскрыть')+'</span>'+
+    h+='<div class="sec" id="themeshead" role="button" tabindex="0" aria-expanded="'+(catsOpen?'true':'false')+'" onclick="PV.toggleCats()">'+
+       '<span class="seclabel">Темы</span><span class="secmeta">'+themesMeta(catsOpen)+'</span>'+
        '<span class="chev'+(catsOpen?' open':'')+'" aria-hidden="true">▾</span></div>';
-    if(catsOpen){
-      DATA.categories.forEach(function(c){
-        var n=qCount(c); var hue=CAT_HUES[c.id]||210;
-        h+='<div class="themecard" onclick="PV.openCat(\''+esc(c.id)+'\')">'+
-           '<div class="tic" style="background:hsla('+hue+',65%,55%,.16)">'+(c.icon||'📘')+'</div>'+
-           '<div class="grow"><div class="name">'+esc(c.title)+'</div>'+
-           '<div class="meta">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div></div>'+
-           '<div class="arrow">›</div></div>';
-      });
-    }
+    if(catsOpen){ h+='<div class="themesbody" id="themesbody" style="max-height:none">'+themesListHtml()+'</div>'; }
     h+='<div class="sec static"><span class="seclabel">Тренировка</span></div>';
     h+='<div class="mixbtn" onclick="PV.exam()"><span class="mico">🎯</span>'+
        '<span class="grow"><span class="name">Экзамен</span>'+
@@ -1054,10 +1064,26 @@
   function toggleCats(){
     S.catsOpen=!S.catsOpen;
     haptic('tap');
-    var y=0; try{ y=window.pageYOffset||window.scrollY||0; }catch(e){ y=0; }
-    render();
-    /* не подбрасываем страницу к началу при раскрытии/сворачивании списка */
-    try{ window.scrollTo(0,y); }catch(e){}
+    var head=document.getElementById('themeshead');
+    var body=document.getElementById('themesbody');
+    if(head){
+      head.setAttribute('aria-expanded', S.catsOpen?'true':'false');
+      var meta=head.querySelector('.secmeta'); if(meta) meta.textContent=themesMeta(S.catsOpen);
+      var chev=head.querySelector('.chev'); if(chev) chev.classList.toggle('open',S.catsOpen);
+    }
+    if(S.catsOpen){
+      var d=document.createElement('div');
+      d.id='themesbody'; d.className='themesbody';
+      d.innerHTML=themesListHtml(); d.style.maxHeight='0px';
+      if(head && head.parentNode) head.parentNode.insertBefore(d, head.nextSibling);
+      var target=d.scrollHeight;
+      requestAnimationFrame(function(){ d.style.maxHeight=target+'px'; });
+      setTimeout(function(){ if(document.getElementById('themesbody')===d) d.style.maxHeight='none'; }, 320);
+    } else if(body){
+      body.style.maxHeight=body.scrollHeight+'px';
+      requestAnimationFrame(function(){ body.style.maxHeight='0px'; });
+      setTimeout(function(){ if(body.parentNode) body.parentNode.removeChild(body); }, 300);
+    }
   }
   function openCat(id){ S.cat=id; S.screen='cat'; render(); }
   function resetStats(){
