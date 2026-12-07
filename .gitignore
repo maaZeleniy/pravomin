@@ -1,2 +1,21 @@
+# Сгенерированные артефакты (собираются tools/build.sh, живут в ветке release)
+dist/
+app/questions.json
+app/standalone.html
+bot/bank.json
+bot/VERSION
+
+# Python
 __pycache__/
 *.pyc
+
+# Состояние и секреты — НИКОГДА не коммитить
+bot/token
+bot/stats.json
+bot/offset.txt
+bot/*.pid
+*.log
+.tgcloud/
+
+# Node
+node_modules/
