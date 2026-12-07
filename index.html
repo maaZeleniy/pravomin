@@ -3791,10 +3791,12 @@
     background:var(--btn);color:var(--btnText);margin-top:12px;cursor:pointer}
   .btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
   .btn:disabled{opacity:.45}
-  .opt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--bg2);
-    color:var(--text);border-radius:14px;padding:13px 14px;margin:9px 0;font-size:15px;line-height:1.35;cursor:pointer}
-  .opt .key{display:inline-block;width:22px;height:22px;line-height:22px;text-align:center;border-radius:7px;
-    background:var(--icon-bg);font-size:12px;font-weight:700;margin-right:9px;color:var(--hint)}
+  .opt{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:1px solid var(--line);
+    background:var(--bg2);color:var(--text);border-radius:14px;padding:13px 14px;margin:9px 0;
+    font-size:15px;line-height:1.35;cursor:pointer}
+  .opt .key{display:block;flex:none;width:22px;height:22px;line-height:22px;text-align:center;border-radius:7px;
+    background:var(--icon-bg);font-size:12px;font-weight:700;color:var(--hint);margin-top:1px}
+  .opt .txt{flex:1;min-width:0}
   .opt.right{border-color:var(--green);background:rgba(47,191,113,.12)}
   .opt.right .key{background:var(--green);color:#fff}
   .opt.wrong{border-color:var(--red);background:rgba(239,83,80,.12)}
@@ -3954,7 +3956,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07", "total": 536, "
   var tg = (window.Telegram && window.Telegram.WebApp) || null;
   var app = document.getElementById('app');
   var DATA = null;
-  var APP_VERSION = '1.4.1';
+  var APP_VERSION = '1.4.2';
   /* Тестовая сборка: флаг window[__PRE + VIEW__] вставляет tools/build.sh --preview.
      Имя ключа собираем из двух кусков — чтобы сама строка флага не попадала
      в прод-артефакт (tools/check.sh требует её отсутствия в dist/index.html). */
@@ -3967,6 +3969,8 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07", "total": 536, "
     ? String((typeof PREVIEW_INFO==='object' && PREVIEW_INFO.version) || (APP_VERSION+'-dev'))
     : APP_VERSION;
   var CHANGELOG = [
+    {v:'1.4.2', d:'2026-12-07', items:[
+      'Варианты ответов: буква и текст выровнены по колонкам — длинный текст больше не уезжает под значок варианта и не выглядит криво при переносе']},
     {v:'1.4.1', d:'2026-12-07', items:[
       'Убрано повторное «подпрыгивание» контента при открытии мини-аппа: анимация появляется только при переходе на другой экран, а не при каждой служебной перерисовке (загрузка данных, рейтинг, тема)']},
     {v:'1.4.0', d:'2026-12-07', items:[
@@ -4666,7 +4670,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07", "total": 536, "
         else cls+=' dim';
       }
       h+='<button class="'+cls+'" '+(answered?'disabled':'onclick="PV.answer('+idx+')"')+'>'+
-         '<span class="key">'+'АБВГ'[idx]+'</span>'+esc(o)+'</button>';
+         '<span class="key">'+'АБВГ'[idx]+'</span><span class="txt">'+esc(o)+'</span></button>';
     });
     h+='</div>';
     if(!answered){
