@@ -611,12 +611,14 @@ def sync_loop():
             if SYNC_TICK % 3 == 1:
                 sync_pull()
             if SYNC_TICK % 12 == 0:
+                publish_global()
+            if SYNC_TICK % 180 == 0:
+                # редкий «пульс» состояния: лимит ntfy.sh — 250 сообщений/сутки на IP
                 for uid in list(STATS.keys()):
                     try:
                         sync_publish(int(uid))
                     except Exception:
                         pass
-                publish_global()
         except Exception:
             pass
         time.sleep(10)
