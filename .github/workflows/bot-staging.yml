@@ -1,0 +1,62 @@
+name: bot-staging
+
+# Тестовый бот для проверки кода ДО релиза. Запускается вручную из ветки main
+# (то есть проверяет именно то, что ещё не выпущено) и работает только с
+# отдельным ботом @pravomin_test_bot — прод-бот и прод-данные не затрагиваются.
+#
+# Включение (один раз):
+#   1) В Telegram @BotFather → /newbot → создать, например, @pravomin_test_bot;
+#   2) gh secret set TELEGRAM_TOKEN_STAGING --repo maaZeleniy/pravomin
+#   3) Actions → bot-staging → Run workflow (можно указать минуты).
+# Пока секрета нет — workflow просто завершается без ошибки.
+#
+# Тестовый режим бота (BOT_TEST_MODE=1) выключает: синхронизацию прогресса,
+# отзывы и оплату; состояние пишется в таблицу bot_state_stg (если её нет —
+# бот работает без сохранения состояния, для проверки команд этого достаточно).
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Сколько минут держать тестового бота"
+        default: "10"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка секрета
+        id: check
+        env:
+          STAGING_TOKEN: ${{ secrets.TELEGRAM_TOKEN_STAGING }}
+        run: |
+          set -e
+          if [ -z "$STAGING_TOKEN" ]; then
+            echo "::notice::секрет TELEGRAM_TOKEN_STAGING не задан — тестовый бот не настроен, пропускаю"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=0" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Сборка банка вопросов
+        if: steps.check.outputs.skip != '1'
+        run: python3 tools/build.sh
+      - name: Тестовый бот
+        if: steps.check.outputs.skip != '1'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN_STAGING }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BOT_TEST_MODE: "1"
+          BOT_STATE_TABLE: bot_state_stg
+          MINIAPP_URL: https://maazeleniy.github.io/pravomin/preview
+        run: |
+          set -euo pipefail
+          python3 -m py_compile bot/bot_gh.py
+          echo "тестовый бот @pravomin_test_bot стартует (${{ github.event.inputs.minutes }} мин)"
+          timeout -s TERM $(( ${{ github.event.inputs.minutes || 10 }} * 60 )) python3 bot/bot_gh.py --poll || true
+          echo "тестовый бот остановлен"
