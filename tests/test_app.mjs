@@ -6,7 +6,7 @@
  * Код выхода: 0 — всё зелёное, 1 — есть провалы.
  *
  * Что проверяется:
- *   1) прод-сборка dist/index.html: старт приложения, главная (4 категории, версия 1.2.3,
+ *   1) прод-сборка dist/index.html: старт приложения, главная (6 категорий, версия 1.4.0,
  *      нет баннера превью), категория → список документов, раунд из 10 вопросов,
  *      разбор верного и неверного ответа, экран результата, «Что нового»,
  *      прогресс в localStorage в ключе pravomin_stats_v1:<uid>;
@@ -31,7 +31,7 @@ const VERSION = readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
 const PROD_HTML = "dist/index.html";
 const PREVIEW_HTML = "dist/preview/index.html";
 const ORIGIN = "https://maazeleniy.github.io/pravomin/";
-const CATEGORIES = ["Общие положения", "Кадровая работа", "Денежное довольствие", "Социальные гарантии", "Пенсии и жильё", "Дисциплинарный устав", "Уставы", "Оборона и защита информации", "Ответственность военнослужащих"];
+const CATEGORIES = ["Служба и статус", "Уставы", "Денежное довольствие и выплаты", "Льготы, пенсии и жильё", "Оборона и защита информации", "Ответственность военнослужащих"];
 
 let jsdom = null;
 try {
@@ -615,7 +615,7 @@ async function prodScenario() {
           "после раскрытия у заголовка тем aria-expanded = " + JSON.stringify(head2.getAttribute("aria-expanded")) + ", ждали true");
       }],
 
-      ["прод: на главной 4 категории", async function () {
+      ["прод: на главной 6 категорий", async function () {
         const at = appText(doc);
         CATEGORIES.forEach(function (title) {
           assertIncludes(at, title, "на главной нет категории «" + title + "»");

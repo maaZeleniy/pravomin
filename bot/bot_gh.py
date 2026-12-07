@@ -1354,7 +1354,7 @@ def selftest():
     print("после 1 верного: проблемных", problem_count(uid))
     record_answer(uid, q, True)
     print("после 2 верных подряд: проблемных", problem_count(uid), "| разобрано", resolved_total(uid))
-    start_quiz(uid, "kadry", "prikaz444", ROUND_LIMIT)
+    start_quiz(uid, "sluzhba", "prikaz444", ROUND_LIMIT)
     body, kb = question_view(uid)
     print("\n=== QUESTION ===\n" + body[:600])
     print("\n=== ANSWER ===\n" + answer_view(uid, 0)[0][:600])

@@ -162,7 +162,7 @@ class BotTestCase(unittest.TestCase):
         ]
         for cat_id in m.CATS:
             out.append(("category:" + cat_id, m.category_view(uid, cat_id)))
-        if not m.QUIZ.get(uid) and not m.start_quiz(uid, "kadry"):
+        if not m.QUIZ.get(uid) and not m.start_quiz(uid, "sluzhba"):
             raise AssertionError("не удалось начать раунд для question_view")
         q = m.QUIZ[uid]["qs"][0]
         out.append(("question", m.question_view(uid)))
@@ -274,10 +274,10 @@ class TestPickQuestions(BotTestCase):
                 self.assertEqual({q["cat"] for q in qs}, {cat_id})
 
     def test_document_filter(self):
-        cat = m.CATS["kadry"]
+        cat = m.CATS["sluzhba"]
         doc = cat["docs"][0]
         expected = {q["id"] for q in doc["questions"]}
-        qs = m.pick_questions(UID, "kadry", doc["id"])
+        qs = m.pick_questions(UID, "sluzhba", doc["id"])
         self.assertTrue(qs)
         self.assertTrue({q["id"] for q in qs} <= expected)
 
@@ -345,12 +345,12 @@ class TestProgress(BotTestCase):
         self.assertEqual(m.resolved_total(UID), 0)
 
     def test_per_category_and_streak(self):
-        q = m.pool_for("kadry")[0]
+        q = m.pool_for("sluzhba")[0]
         m.record_answer(UID, q, True)
         m.record_answer(UID, q, False)
         st = m.user_stats(UID)
-        self.assertEqual(st["perCat"]["kadry"]["answered"], 2)
-        self.assertEqual(st["perCat"]["kadry"]["right"], 1)
+        self.assertEqual(st["perCat"]["sluzhba"]["answered"], 2)
+        self.assertEqual(st["perCat"]["sluzhba"]["right"], 1)
         self.assertEqual(st["dayStreak"], 1)
         self.assertEqual(st["lastDay"], m.today_str())
 
@@ -403,11 +403,11 @@ class TestViews(BotTestCase):
         self.kb_buttons(kb)
 
     def test_stats_view(self):
-        q = m.pool_for("kadry")[0]
+        q = m.pool_for("sluzhba")[0]
         m.record_answer(UID, q, False)
         text, kb = m.stats_view(UID)
         self.assertIn("Отвечено", text)
-        self.assertIn("kadry", m.CATS)
+        self.assertIn("sluzhba", m.CATS)
         cbs = self.kb_buttons(kb)
         self.assertIn("m", cbs)
 
@@ -441,7 +441,7 @@ class TestViews(BotTestCase):
                     self.assertIn("c:%s" % cat_id, cbs)
 
     def test_question_view_layout(self):
-        self.assertTrue(m.start_quiz(UID, "kadry"))
+        self.assertTrue(m.start_quiz(UID, "sluzhba"))
         text, kb = m.question_view(UID)
         self.assertIn("Вопрос 1 из", text)
         self.assertRegex(text, r"№ \d+ от \d{2}\.\d{2}\.\d{4}")  # реквизиты документа
@@ -453,7 +453,7 @@ class TestViews(BotTestCase):
         self.assertIn("m", cbs)
 
     def test_answer_view_right_and_wrong(self):
-        self.assertTrue(m.start_quiz(UID, "kadry"))
+        self.assertTrue(m.start_quiz(UID, "sluzhba"))
         q = m.QUIZ[UID]["qs"][0]
         right = m.answer_view(UID, q["answer"])
         self.assertEqual(len(right), 4)
@@ -469,7 +469,7 @@ class TestViews(BotTestCase):
         self.assertIn("n", self.kb_buttons(wrong[1]))
 
     def test_result_view(self):
-        self.assertTrue(m.start_quiz(UID, "kadry"))
+        self.assertTrue(m.start_quiz(UID, "sluzhba"))
         qz = m.QUIZ[UID]
         qz["right"] = 1
         qz["wrong"] = [qz["qs"][0]]
@@ -581,7 +581,7 @@ class TestDispatch(BotTestCase):
 
     def test_all_generated_callbacks_route_without_exception(self):
         extras = ["a:0", "a:1", "a:2", "a:3", "n", "w", "r", "m", "x", "p", "st",
-                  "d:kadry:", "d:kadry:prikaz444", "pc:kadry", "c:kadry",
+                  "d:sluzhba:", "d:sluzhba:prikaz444", "pc:sluzhba", "c:sluzhba",
                   "sup:25", "sup:100", "unknown:data"]
         datas = self.all_callback_data()
         for cd in extras:
@@ -591,7 +591,7 @@ class TestDispatch(BotTestCase):
         for data in datas:
             with self.subTest(data=data):
                 self.fresh_user()
-                self.assertTrue(m.start_quiz(UID, "kadry"))
+                self.assertTrue(m.start_quiz(UID, "sluzhba"))
                 if data == "w":
                     m.QUIZ[UID]["wrong"] = [m.QUIZ[UID]["qs"][0]]
                 try:

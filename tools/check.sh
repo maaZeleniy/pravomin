@@ -86,7 +86,7 @@ need(open("dist/VERSION", encoding="utf-8").read().strip() == ver, "dist/VERSION
 bank = json.load(open("dist/bot/bank.json", encoding="utf-8"))
 total = bank.get("total") or 0
 need(100 <= total <= 1000, "в банке подозрительное число вопросов: %d" % total)
-need(len(bank.get("categories") or []) == 9, "в банке не 9 категорий")
+need(len(bank.get("categories") or []) == 6, "в банке не 6 категорий")
 need(sum(len(d["questions"]) for c in bank["categories"] for d in c["docs"]) == total,
      "total в банке не совпадает с суммой вопросов")
 for name in ("bot/bot_gh.py", "bot/miniapp.json", "bot/sync.json", "CHANGELOG.md"):
