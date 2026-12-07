@@ -36,6 +36,11 @@
   .card{background:var(--bg2);border-radius:16px;padding:14px 16px;margin:10px 0;border:1px solid var(--line)}
   .card.tap{transition:transform .08s ease, background .2s ease}
   .card.tap:active{transform:scale(.985)}
+  /* раскрываемый список тем на главной */
+  .acc-head{cursor:pointer}
+  .acc-head .chev{flex:none;width:24px;height:24px;display:flex;align-items:center;justify-content:center;
+    color:var(--hint);font-size:15px;line-height:1;transition:transform .18s ease}
+  .acc-head .chev.open{transform:rotate(180deg)}
   .row{display:flex;align-items:center;gap:12px}
   .grow{flex:1;min-width:0}
   .icon{font-size:22px;width:40px;height:40px;display:flex;align-items:center;justify-content:center;
@@ -188,7 +193,7 @@
     p.name=String(p.name||'').slice(0,32);
     return p;
   }
-  var S = {screen:'home', cat:null, doc:null, mode:'', qs:[], i:0, sel:-1, right:0, wrong:[], stats:load(), profile:loadProfile()};
+  var S = {screen:'home', cat:null, doc:null, mode:'', qs:[], i:0, sel:-1, right:0, wrong:[], catsOpen:false, stats:load(), profile:loadProfile()};
   var SRV = {available:false};
   function saveProfile(){ try{ localStorage.setItem(profileKey(), JSON.stringify(S.profile)); }catch(e){} }
   function tgUser(){ try{ return (tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user)||null; }catch(e){ return null; } }
@@ -521,13 +526,24 @@
          '<div class="arrow">›</div></div></div>';
     }
     h+='<div style="height:6px"></div>';
-    DATA.categories.forEach(function(c){
-      var n=qCount(c);
-      h+='<div class="card tap" onclick="PV.openCat(\''+esc(c.id)+'\')"><div class="row">'+
-         '<div class="icon">'+(c.icon||'📘')+'</div><div class="grow"><div class="name">'+esc(c.title)+'</div>'+
-         '<div class="meta">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div></div>'+
-         '<div class="arrow">›</div></div></div>';
-    });
+    /* темы для повторения — под раскрываемым списком (по умолчанию свёрнут) */
+    var ncat=DATA.categories.length;
+    var catsTotal=DATA.categories.reduce(function(s,c){ return s+qCount(c); },0);
+    var catsOpen=!!S.catsOpen;
+    h+='<div class="card tap acc-head" role="button" tabindex="0" aria-expanded="'+(catsOpen?'true':'false')+'" onclick="PV.toggleCats()">'+
+       '<div class="row"><div class="icon">📚</div>'+
+       '<div class="grow"><div class="name">Темы для повторения</div>'+
+       '<div class="meta">'+ncat+' '+plural(ncat,'тема','темы','тем')+' · '+catsTotal+' '+plural(catsTotal,'вопрос','вопроса','вопросов')+' · '+(catsOpen?'свернуть':'раскрыть')+'</div></div>'+
+       '<div class="chev'+(catsOpen?' open':'')+'" aria-hidden="true">▾</div></div></div>';
+    if(catsOpen){
+      DATA.categories.forEach(function(c){
+        var n=qCount(c);
+        h+='<div class="card tap" onclick="PV.openCat(\''+esc(c.id)+'\')"><div class="row">'+
+           '<div class="icon">'+(c.icon||'📘')+'</div><div class="grow"><div class="name">'+esc(c.title)+'</div>'+
+           '<div class="meta">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div></div>'+
+           '<div class="arrow">›</div></div></div>';
+      });
+    }
     h+='<div class="card tap" onclick="PV.exam()"><div class="row"><div class="icon">🎯</div>'+
        '<div class="grow"><div class="name">Экзамен</div><div class="meta">10 случайных вопросов из всех категорий</div></div><div class="arrow">›</div></div></div>';
     h+='<div class="foot">'+syncStatusText()+'</div>';
@@ -893,6 +909,14 @@
   }
   function exam(){ startQuiz(null, null, 'auto'); }
   function home(){ S.screen='home'; S.cat=null; S.doc=null; render(); }
+  function toggleCats(){
+    S.catsOpen=!S.catsOpen;
+    haptic('tap');
+    var y=0; try{ y=window.pageYOffset||window.scrollY||0; }catch(e){ y=0; }
+    render();
+    /* не подбрасываем страницу к началу при раскрытии/сворачивании списка */
+    try{ window.scrollTo(0,y); }catch(e){}
+  }
   function openCat(id){ S.cat=id; S.screen='cat'; render(); }
   function resetStats(){
     S.stats=blankStats(); S.stats.resetAt=Date.now();
@@ -903,7 +927,7 @@
   function again(){ startQuiz(S.cat, S.doc, 'auto'); }
 
   window.PV={home:home, openCat:openCat, start:startQuiz, answer:answer, next:next,
-             retryWrong:retryWrong, exam:exam, resetStats:resetStats,
+             retryWrong:retryWrong, exam:exam, resetStats:resetStats, toggleCats:toggleCats,
              problems:problemsGlobal, problemsHere:problemsHere, again:again,
              profile:profile, profSet:profSet, profSave:profSave,
              feedback:feedback, fbSet:fbSet, fbSend:fbSend, support:support, fbBack:fbBack,

@@ -170,6 +170,22 @@ function clickEl(el, what) {
   assert(el, "не найден элемент: " + what);
   el.click();
 }
+/* главная: темы для повторения спрятаны под раскрываемым списком */
+function topicsHead(doc) {
+  const heads = findByOnclick(doc, /PV\.toggleCats\(/);
+  assert(heads.length === 1, "на главной " + heads.length + " заголовков «Темы для повторения», ждали 1");
+  return heads[0];
+}
+async function openTopics(doc) {
+  const head = topicsHead(doc);
+  if (head.getAttribute("aria-expanded") !== "true") {
+    head.click();
+    await wait(10);
+  }
+  const cards = findByOnclick(doc, /PV\.openCat\(/);
+  assert(cards.length === 4, "после раскрытия списка тем карточек категорий " + cards.length + ", ждали 4");
+  return cards;
+}
 function storageKeys(window) {
   const ls = window.localStorage;
   const out = [];
@@ -572,6 +588,27 @@ async function prodScenario() {
         assert(themed, "приложение не подписалось на tg.onEvent('themeChanged')");
       }],
 
+      ["прод: темы спрятаны под раскрываемым списком", async function () {
+        assert(findByOnclick(doc, /PV\.openCat\(/).length === 0,
+          "список тем раскрыт сразу — ждали свёрнутый вид");
+        const head = topicsHead(doc);
+        assertIncludes(txt(head), "Темы для повторения", "заголовок списка тем не найден");
+        assert(head.getAttribute("aria-expanded") === "false",
+          "у заголовка тем aria-expanded = " + JSON.stringify(head.getAttribute("aria-expanded")) + ", ждали false");
+        const collapsed = appText(doc);
+        CATEGORIES.forEach(function (title) {
+          assert(collapsed.indexOf(title) < 0, "в свёрнутом виде на главной видна категория «" + title + "»");
+        });
+        await openTopics(doc);
+        const opened = appText(doc);
+        CATEGORIES.forEach(function (title) {
+          assertIncludes(opened, title, "после раскрытия на главной нет категории «" + title + "»");
+        });
+        const head2 = topicsHead(doc);
+        assert(head2.getAttribute("aria-expanded") === "true",
+          "после раскрытия у заголовка тем aria-expanded = " + JSON.stringify(head2.getAttribute("aria-expanded")) + ", ждали true");
+      }],
+
       ["прод: на главной 4 категории", async function () {
         const at = appText(doc);
         CATEGORIES.forEach(function (title) {
@@ -840,6 +877,7 @@ async function previewScenario() {
 
       ["превью: категория → раунд → результат", async function () {
         const title = CATEGORIES[0];
+        await openTopics(doc);
         clickEl(cardByTitle(doc, title), "карточка категории «" + title + "»");
         await wait(10);
         clickEl(cardByTitle(doc, "Вся категория"), "карточка «Вся категория»");
