@@ -444,7 +444,7 @@ class TestViews(BotTestCase):
         self.assertTrue(m.start_quiz(UID, "sluzhba"))
         text, kb = m.question_view(UID)
         self.assertIn("Вопрос 1 из", text)
-        self.assertRegex(text, r"№ \d+ от \d{2}\.\d{2}\.\d{4}")  # реквизиты документа
+        self.assertRegex(text, r"№ [^ ]+ от \d{2}\.\d{2}\.\d{4}")  # реквизиты документа (№ 444, № 76-ФЗ и т.п.)
         self.assertTrue("ред. от" in text or "утратил силу" in text)  # редакция/статус
         self.assertTrue(text.strip())
         cbs = self.kb_buttons(kb)
