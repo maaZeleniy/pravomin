@@ -3889,7 +3889,7 @@
   .quit:active{color:var(--text)}
   /* мягкие появления экранов и карточек */
   @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
-  #app > *{animation:rise .3s cubic-bezier(.22,.72,.28,1) both}
+  #app.anim > *{animation:rise .3s cubic-bezier(.22,.72,.28,1) both}
   #app > *:nth-child(2){animation-delay:.025s}
   #app > *:nth-child(3){animation-delay:.05s}
   #app > *:nth-child(4){animation-delay:.075s}
@@ -3954,7 +3954,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07", "total": 536, "
   var tg = (window.Telegram && window.Telegram.WebApp) || null;
   var app = document.getElementById('app');
   var DATA = null;
-  var APP_VERSION = '1.4.0';
+  var APP_VERSION = '1.4.1';
   /* Тестовая сборка: флаг window[__PRE + VIEW__] вставляет tools/build.sh --preview.
      Имя ключа собираем из двух кусков — чтобы сама строка флага не попадала
      в прод-артефакт (tools/check.sh требует её отсутствия в dist/index.html). */
@@ -3967,6 +3967,8 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07", "total": 536, "
     ? String((typeof PREVIEW_INFO==='object' && PREVIEW_INFO.version) || (APP_VERSION+'-dev'))
     : APP_VERSION;
   var CHANGELOG = [
+    {v:'1.4.1', d:'2026-12-07', items:[
+      'Убрано повторное «подпрыгивание» контента при открытии мини-аппа: анимация появляется только при переходе на другой экран, а не при каждой служебной перерисовке (загрузка данных, рейтинг, тема)']},
     {v:'1.4.0', d:'2026-12-07', items:[
       'Категорий стало 6 вместо 9: «Служба и статус», «Уставы» (включая Дисциплинарный устав), «Денежное довольствие и выплаты», «Льготы, пенсии и жильё», «Оборона и защита информации», «Ответственность военнослужащих»',
       'все 536 вопросов и 20 документов на месте',
@@ -4342,6 +4344,11 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-07", "total": 536, "
   }
   /* ---------- screens ---------- */
   function render(){
+    /* анимация только при смене экрана: повторные перерисовки (данные, рейтинг,
+       тема) не должны заставлять контент «подпрыгивать» */
+    var anim=!!(S._seenScreen && S._seenScreen!==S.screen);
+    S._seenScreen=S.screen;
+    try{ app.classList.toggle('anim', anim); }catch(e){}
     if(S.screen==='home') return renderHome();
     if(S.screen==='cat') return renderCat();
     if(S.screen==='doc') return renderDoc();
