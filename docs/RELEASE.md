@@ -97,12 +97,15 @@ tools/preview.sh --no-check   # быстрая итерация (только д
 
 Позволяет прогнать новые команды/кнопки на отдельном боте до релиза.
 
-Однократная настройка:
-1. В Telegram у [@BotFather](https://t.me/BotFather) → `/newbot` → создать, например,
-   `@pravomin_test_bot`.
-2. Сохранить токен в секрет репозитория:
-   `gh secret set TELEGRAM_TOKEN_STAGING --repo maaZeleniy/pravomin`
-3. Запуск: GitHub → Actions → **bot-staging** → Run workflow (можно указать, сколько минут держать).
+Тестовый бот уже создан и настроен: **[@pravovstest_bot](https://t.me/pravovstest_bot)**
+(id 9076618709, имя «ТЕСТ Правовой минимум», кнопка меню ведёт на тестовую сборку).
+
+- Токен — секрет репозитория `TELEGRAM_TOKEN_STAGING` (локальная копия для админки:
+  `/root/.dsh/secrets/pravomin-staging-token.key`, права 600, в чат не выводить).
+- Запуск: GitHub → Actions → **bot-staging** → Run workflow; параметр `minutes` — сколько минут
+  держать бота (по умолчанию 10). Можно из CLI:
+  `gh workflow run bot-staging.yml --repo maaZeleniy/pravomin -f minutes=15`
+- Работает из ветки `main`, то есть проверяет код, который ещё не выпущен.
 
 Тестовый бот работает в `BOT_TEST_MODE=1`: синхронизация прогресса, отзывы и оплата выключены,
 состояние — в отдельной таблице `bot_state_stg`, кнопка «открыть приложение» ведёт на превью.
