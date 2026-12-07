@@ -1,6 +1,6 @@
 {
- "v": 1,
- "url": "https://ntfy.sh",
- "topic": "pravomin-sync-v2-k7m2q9xw4a",
- "globalTopic": "pravomin-global-v2-k7m2q9xw4a"
+ "v": 2,
+ "backend": "supabase",
+ "url": "https://mjrtstcljcjelgmdfdvq.supabase.co",
+ "key": "sb_publishable_ZyQS0TbynJHVliQEa62edw_ZzFcizfe"
 }

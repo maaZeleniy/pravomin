@@ -334,93 +334,31 @@ def resolved_total(uid):
     return n
 
 
-# ------------------------------------------------- синхронизация бот<->мини-апп (ntfy.sh)
+# ------------------------------------------------- синхронизация через Supabase
 SYNC_PATH = os.path.join(BASE, "sync.json")
 try:
     with open(SYNC_PATH, encoding="utf-8") as _f:
         SYNC = json.load(_f)
 except Exception:
     SYNC = {}
-SYNC_URL = (SYNC.get("url") or "https://ntfy.sh").rstrip("/")
-SYNC_TOPIC = SYNC.get("topic") or ""
-GLOBAL_TOPIC = SYNC.get("globalTopic") or ""
-SYNC_SID = "bot"
-SYNC_DIRTY = {}
+SB_URL = (SYNC.get("url") or "").rstrip("/")
+SB_KEY = SYNC.get("key") or ""
+SB_HEADERS = {"apikey": SB_KEY, "Authorization": "Bearer " + SB_KEY,
+              "User-Agent": "pravomin-bot"}
 TEST_UIDS = {999999}
-SYNC_LAST_TIME = 0
-SYNC_TICK = 0
-CHUNK = 2800
+SYNC_DIRTY = {}
 
 
-def _ntfy_post(message, topic=None):
-    t = topic or SYNC_TOPIC
-    if not t:
-        return False
-    try:
-        req = urllib.request.Request(
-            "%s/%s" % (SYNC_URL, t),
-            data=message.encode("utf-8"),
-            headers={"Content-Type": "text/plain", "User-Agent": "pravomin-bot"},
-            method="POST",
-        )
-        urllib.request.urlopen(req, timeout=15, context=CTX).read()
-        return True
-    except Exception:
-        return False
-
-
-def _ntfy_poll(since="all"):
-    if not SYNC_TOPIC:
+def _sb_get(path):
+    if not SB_URL or not SB_KEY:
         return []
     try:
-        req = urllib.request.Request(
-            "%s/%s/json?poll=1&since=%s" % (SYNC_URL, SYNC_TOPIC, since),
-            headers={"User-Agent": "pravomin-bot"},
-        )
-        raw = urllib.request.urlopen(req, timeout=20, context=CTX).read().decode("utf-8", "replace")
-        out = []
-        for line in raw.splitlines():
-            try:
-                m = json.loads(line)
-            except Exception:
-                continue
-            if m.get("event") == "message" and m.get("message"):
-                out.append(m)
-        return out
+        req = urllib.request.Request(SB_URL + path, headers=SB_HEADERS)
+        raw = urllib.request.urlopen(req, timeout=25, context=CTX).read().decode("utf-8", "replace")
+        data = json.loads(raw)
+        return data if isinstance(data, list) else []
     except Exception:
         return []
-
-
-def _state_payload(uid):
-    st = user_stats(uid)
-    per = []
-    for qid, pq in st.get("perQ", {}).items():
-        pq = _pq_normalized(pq)
-        per.append([qid, pq.get("a", 0), pq.get("r", 0), pq.get("w", 0),
-                    pq.get("since", 0), pq.get("last", 0)])
-    return {"v": 1, "sid": SYNC_SID, "ts": int(time.time() * 1000), "uid": int(uid),
-            "lastActive": st.get("lastActive", 0), "dayStreak": st.get("dayStreak", 0),
-            "lastDay": st.get("lastDay", ""),
-            "resetAt": st.get("resetAt", 0),
-            "rounds": (st.get("rounds") or [])[-10:], "perQ": per}
-
-
-def sync_publish(uid):
-    if not SYNC_TOPIC:
-        return
-    try:
-        raw = json.dumps(_state_payload(uid), ensure_ascii=False, separators=(",", ":"))
-        if len(raw) <= CHUNK:
-            _ntfy_post(raw)
-            return
-        ts = int(time.time() * 1000)
-        n = (len(raw) + CHUNK - 1) // CHUNK
-        for i in range(n):
-            msg = json.dumps({"v": 1, "bid": "%d" % ts, "n": n, "p": i,
-                              "d": raw[i * CHUNK:(i + 1) * CHUNK]}, ensure_ascii=False)
-            _ntfy_post(msg)
-    except Exception:
-        pass
 
 
 def _recompute_aggregates(st):
@@ -428,206 +366,72 @@ def _recompute_aggregates(st):
     answered = right = 0
     percat = {}
     for qid, pq in per.items():
-        pq = _pq_normalized(pq)
-        answered += pq.get("a", 0)
-        right += pq.get("r", 0)
+        answered += int(pq.get("a") or 0)
+        right += int(pq.get("r") or 0)
         q = QBY_ID.get(qid)
         if q:
             pc = percat.setdefault(q["cat"], {"answered": 0, "right": 0})
-            pc["answered"] += pq.get("a", 0)
-            pc["right"] += pq.get("r", 0)
+            pc["answered"] += int(pq.get("a") or 0)
+            pc["right"] += int(pq.get("r") or 0)
     st["answered"] = answered
     st["right"] = right
     st["perCat"] = percat
 
 
-def sync_merge_remote(uid, remote):
-    try:
-        if int(remote.get("uid") or 0) != int(uid):
-            return False
-    except Exception:
-        return False
-    st = user_stats(uid)
-    local = st.setdefault("perQ", {})
-    changed = False
-    nm = str(remote.get("name") or "").strip()[:32]
-    anon = bool(remote.get("anon"))
-    if nm and st.get("name") != nm:
-        st["name"] = nm
-        changed = True
-    if bool(st.get("anon")) != anon:
-        st["anon"] = anon
-        changed = True
-    r_ra = int(remote.get("resetAt") or 0)
-    l_ra = int(st.get("resetAt") or 0)
-    if r_ra > l_ra:
-        st["perQ"] = {}
-        st["rounds"] = []
-        st["perCat"] = {}
-        st["answered"] = 0
-        st["right"] = 0
-        st["dayStreak"] = 0
-        st["lastDay"] = ""
-        st["resetAt"] = r_ra
-        local = st["perQ"]
-        changed = True
-    for item in remote.get("perQ") or []:
-        try:
-            qid, a, r, w, since, last = item
-        except Exception:
-            continue
-        cur = _pq_normalized(local.get(qid) or {"a": 0, "r": 0})
-        cur_last = int(cur.get("last") or 0)
-        if int(last or 0) > cur_last or (
-                int(last or 0) == cur_last and
-                (cur.get("a"), cur.get("r"), cur.get("w"), cur.get("since")) !=
-                (int(a), int(r), int(w), int(since))):
-            local[qid] = {"a": int(a), "r": int(r), "w": int(w),
-                          "since": int(since), "last": int(last or 0)}
-            changed = True
-    if int(remote.get("lastActive") or 0) > int(st.get("lastActive") or 0):
-        st["lastActive"] = int(remote["lastActive"])
-        st["remindCount"] = 0  # активность в мини-аппе тоже сбрасывает напоминания
-        changed = True
-    if int(remote.get("dayStreak") or 0) > int(st.get("dayStreak") or 0):
-        st["dayStreak"] = int(remote["dayStreak"])
-        changed = True
-    if str(remote.get("lastDay") or "") > str(st.get("lastDay") or ""):
-        st["lastDay"] = str(remote["lastDay"])
-        changed = True
-    rounds = st.setdefault("rounds", [])
-    seen = {(r.get("when"), r.get("right"), r.get("total")) for r in rounds}
-    for r in (remote.get("rounds") or [])[-10:]:
-        key = (r.get("when"), r.get("right"), r.get("total"))
-        if key not in seen:
-            rounds.append(r)
-            seen.add(key)
-            changed = True
-    st["rounds"] = rounds[-10:]
-    if changed:
-        _recompute_aggregates(st)
-        save_stats()
-    return changed
-
-
 def sync_pull():
-    global SYNC_LAST_TIME
-    if not SYNC_TOPIC:
-        return
-    since = "all" if not SYNC_LAST_TIME else str(max(0, SYNC_LAST_TIME - 2))
-    msgs = _ntfy_poll(since)
-    for m in msgs:
+    """Прогресс берём из Supabase — единственного источника правды."""
+    rows = _sb_get("/rest/v1/states?select=uid,state,name,anon,answered,correct,day_streak,last_active")
+    changed = False
+    for r in rows:
         try:
-            t = int(m.get("time") or 0)
-            if t > SYNC_LAST_TIME:
-                SYNC_LAST_TIME = t
-        except Exception:
-            pass
-    chunks = {}
-    states = []
-    for m in msgs:
-        try:
-            obj = json.loads(m.get("message") or "")
-        except Exception:
-            continue
-        if not isinstance(obj, dict) or obj.get("v") != 1:
-            continue
-        if obj.get("sid") == SYNC_SID:
-            continue
-        if "bid" in obj:
-            c = chunks.setdefault(str(obj.get("bid")), {"n": obj.get("n"), "p": {}})
-            c["p"][int(obj.get("p") or 0)] = obj.get("d") or ""
-        else:
-            states.append(obj)
-    for bid, c in chunks.items():
-        n = int(c.get("n") or 0)
-        if n and len(c.get("p", {})) == n:
-            try:
-                states.append(json.loads("".join(c["p"][i] for i in range(n))))
-            except Exception:
-                pass
-    for remote in states:
-        try:
-            uid = int(remote.get("uid") or 0)
+            uid = int(r.get("uid") or 0)
             if not uid or uid in TEST_UIDS:
                 continue
-            user_stats(uid)
-            sync_merge_remote(uid, remote)
+            st = user_stats(uid)
+            state = r.get("state") or {}
+            per_q = {}
+            for item in (state.get("perQ") or []):
+                try:
+                    per_q[str(item[0])] = {"a": int(item[1]), "r": int(item[2]),
+                                           "w": int(item[3]), "since": int(item[4]),
+                                           "last": int(item[5])}
+                except Exception:
+                    continue
+            before = (st.get("answered"), st.get("right"), st.get("lastActive"),
+                      st.get("dayStreak"), len(st.get("perQ") or {}),
+                      st.get("name"), bool(st.get("anon")))
+            if per_q:
+                st["perQ"] = per_q
+            st["resetAt"] = int(state.get("resetAt") or 0)
+            st["dayStreak"] = int(state.get("dayStreak") or 0)
+            st["lastDay"] = str(state.get("lastDay") or "")
+            st["lastActive"] = int(r.get("last_active") or 0)
+            st["answered"] = int(r.get("answered") or 0)
+            st["right"] = int(r.get("correct") or 0)
+            st["name"] = str(r.get("name") or "").strip()[:32]
+            st["anon"] = bool(r.get("anon"))
+            st["rounds"] = (state.get("rounds") or [])[-10:]
+            _recompute_aggregates(st)
+            after = (st.get("answered"), st.get("right"), st.get("lastActive"),
+                     st.get("dayStreak"), len(st.get("perQ") or {}),
+                     st.get("name"), bool(st.get("anon")))
+            if before != after:
+                changed = True
         except Exception:
             continue
-
-
-def publish_global():
-    """Публикует сводку: всего участников, онлайн и топ рейтинга."""
-    if not GLOBAL_TOPIC:
-        return
-    try:
-        now = int(time.time() * 1000)
-        online = 0
-        total = 0
-        rows = []
+    if changed:
         with STATS_LOCK:
-            items = list(STATS.items())
-        for _uid, st in items:
-            try:
-                if not (st.get("answered") or st.get("lastActive")):
-                    continue
-                total += 1
-                if now - int(st.get("lastActive") or 0) < 10 * 60 * 1000:
-                    online += 1
-                r = int(st.get("right") or 0)
-                a = int(st.get("answered") or 0)
-                if r <= 0:
-                    continue
-                if st.get("anon"):
-                    nm = "Аноним"
-                else:
-                    nm = str(st.get("name") or "").strip() or "Участник"
-                rows.append({"n": nm[:32], "r": r, "a": a,
-                             "s": int(st.get("dayStreak") or 0)})
-            except Exception:
-                continue
-        rows.sort(key=lambda x: (-x["r"], -x["a"]))
-        snap = {"v": 2, "kind": "global", "ts": now, "total": total,
-                "online": online, "top": rows[:50]}
-        raw = json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
-        if len(raw) > 3800:
-            snap["top"] = rows[:20]
-            raw = json.dumps(snap, ensure_ascii=False, separators=(",", ":"))
-        _ntfy_post(raw, topic=GLOBAL_TOPIC)
-    except Exception:
-        pass
+            save_stats()
 
 
 def sync_loop():
-    global SYNC_TICK
-    time.sleep(12)
-    # после перезапуска сразу отдаём приложению сохранённое состояние
-    for uid in list(STATS.keys()):
-        try:
-            sync_publish(int(uid))
-        except Exception:
-            pass
+    time.sleep(10)
     while True:
         try:
-            for uid in list(SYNC_DIRTY.keys()):
-                SYNC_DIRTY.pop(uid, None)
-                sync_publish(uid)
-            SYNC_TICK += 1
-            if SYNC_TICK % 3 == 1:
-                sync_pull()
-            if SYNC_TICK % 12 == 0:
-                publish_global()
-            if SYNC_TICK % 180 == 0:
-                # редкий «пульс» состояния: лимит ntfy.sh — 250 сообщений/сутки на IP
-                for uid in list(STATS.keys()):
-                    try:
-                        sync_publish(int(uid))
-                    except Exception:
-                        pass
+            sync_pull()
         except Exception:
             pass
-        time.sleep(10)
+        time.sleep(30)
 
 
 # ---------------------------------------------------------------- экраны
