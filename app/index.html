@@ -730,7 +730,7 @@
   }
   function renderChangelog(){
     var h='';
-    h+=topnav('PV.home()','На главную',[{label:'Главная',onclick:'PV.home()'},{label:'Что нового'}]);
+    h+=topnav('PV.home()','На главную',[{label:'Что нового'}]);
     h+='<div class="title" style="margin-top:2px">Что нового</div>';
     h+='<div class="subtitle">Коротко об изменениях в последних версиях.</div>';
     if(PREVIEW){
@@ -753,7 +753,7 @@
   function renderProfile(){
     var mode=S.profile.mode||'auto';
     var h='';
-    h+=topnav('PV.home()','На главную',[{label:'Главная',onclick:'PV.home()'},{label:'Имя в рейтинге'}]);
+    h+=topnav('PV.home()','На главную',[{label:'Имя в рейтинге'}]);
     h+='<div class="title">Имя в рейтинге</div>';
     h+='<div class="subtitle">Так тебя увидят другие участники в таблице лидеров.</div>';
     var autoName='—';
@@ -780,8 +780,7 @@
     var lv={1:0,2:0,3:0};
     d.questions.forEach(function(q){ lv[Number(q.level||1)]=(lv[Number(q.level||1)]||0)+1; });
     var h='';
-    h+=topnav('PV.openCat(\''+esc(c.id)+'\')','К теме',[{label:'Главная',onclick:'PV.home()'},
-               {label:c.title,onclick:'PV.openCat(\''+esc(c.id)+'\')'},
+    h+=topnav('PV.openCat(\''+esc(c.id)+'\')','К теме',[{label:c.title,onclick:'PV.openCat(\''+esc(c.id)+'\')'},
                {label:(d.short||d.title)}]);
     h+='<div class="title" style="font-size:19px;line-height:1.3">'+esc(d.label||d.short||d.title)+'</div>';
     h+='<div class="subtitle" style="font-size:13px">'+esc((d.redaction?d.redaction+' · ':'')+n+' '+plural(n,'вопрос','вопроса','вопросов'))+'</div>';
@@ -804,7 +803,7 @@
     var n=qCount(c);
     var hue=CAT_HUES[c.id]||210;
     var h='';
-    h+=topnav('PV.home()','На главную',[{label:'Главная',onclick:'PV.home()'},{label:c.title}]);
+    h+=topnav('PV.home()','На главную',[{label:c.title}]);
     h+='<div class="title">'+esc(c.icon||'')+' '+esc(c.title)+'</div>';
     h+='<div class="subtitle">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div>';
     h+='<div class="mixbtn" onclick="PV.start(\''+esc(c.id)+'\',null)"><span class="mico" style="width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:hsla('+hue+',65%,55%,.3)">🎲</span>'+
@@ -963,7 +962,7 @@
   }
   function renderFeedback(){
     var h='';
-    h+=topnav('PV.fbBack()','Назад',[{label:'Назад',onclick:'PV.fbBack()'},{label:'Обратная связь'}]);
+    h+=topnav('PV.fbBack()','Назад',[{label:'Обратная связь'}]);
     if(S.fbSent){
       h+='<div class="card fb-ok"><div style="font-size:34px;line-height:1">✅</div>'+
          '<div class="name" style="margin-top:8px">Спасибо!</div>'+
@@ -1003,7 +1002,7 @@
     var resolved=resolvedTotal();
     var tone = acc>=80?'good':(acc>=50?'':'bad');
     var h='';
-    h+=topnav('PV.home()','В меню',[{label:'Главная',onclick:'PV.home()'},{label:(S.roundTitle||'Результат')}]);
+    h+=topnav('PV.home()','В меню',[{label:(S.roundTitle||'Результат')}]);
     h+='<div class="card center"><div class="meta">'+esc(S.roundTitle||'Результат')+'</div>'+
        '<div class="big '+(tone==='good'?'good':(tone==='bad'?'bad':''))+'">'+right+' / '+total+'</div>'+
        '<div class="meta">'+acc+'% верных · '+(acc>=80?'отлично':(acc>=50?'продолжай тренировку':'повтори материал'))+'</div>'+
