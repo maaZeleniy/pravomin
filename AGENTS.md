@@ -5,7 +5,7 @@ Keep it short and true. Full release process: [docs/RELEASE.md](docs/RELEASE.md)
 
 ## Что это
 
-Telegram-бот **@pravovs_bot** + мини-апп «Правовой минимум ВС РФ»: тренажёр из 136 вопросов
+Telegram-бот **@pravovs_bot** + мини-апп «Правовой минимум ВС РФ»: тренажёр из 202 вопросов
 по 4 категориям, после каждого ответа — разбор и ссылка на норму.
 
 Живое: мини-апп https://maazeleniy.github.io/pravomin/ · бот @pravovs_bot ·
