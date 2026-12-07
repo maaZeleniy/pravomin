@@ -22,9 +22,9 @@
   }
   @media (prefers-color-scheme: light){
     :root{
-      --bg:#ffffff; --bg2:#f2f2f7; --text:#111827; --hint:#6b7280;
-      --link:#2f6ef7; --btn:#2f6ef7; --btnText:#ffffff;
-      --line: rgba(17,24,39,.10); --icon-bg: rgba(17,24,39,.06);
+      --bg:#ffffff; --bg2:#eef3fa; --text:#101724; --hint:#5d6b80;
+      --link:#2b6de3; --btn:#2b6de3; --btnText:#ffffff;
+      --line: rgba(28,52,92,.13); --icon-bg: rgba(40,74,140,.08);
     }
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -79,18 +79,28 @@
   .bar{display:flex;align-items:center;gap:10px;margin-bottom:6px}
   .back{border:0;background:transparent;color:var(--link);font-size:15px;padding:6px 0;cursor:pointer}
   /* хлебные крошки: путь до экрана, не у самого края */
-  .crumbs{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12.5px;color:var(--hint);margin:16px 0 2px;line-height:1.2}
-  .crumbs a{color:var(--hint);text-decoration:none;padding:5px 2px;border-radius:8px;cursor:pointer}
+  /* верхняя навигация: «назад» + хлебные крошки вместе */
+  .topnav{display:flex;align-items:center;gap:10px;margin:16px 0 6px;min-height:38px}
+  .navback{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);
+    color:var(--text);font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;
+    flex:none;cursor:pointer;padding:0 0 2px}
+  .navback:active{transform:scale(.94);background:var(--icon-bg)}
+  .crumbs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--hint);line-height:1.25;min-width:0}
+  .crumbs a{color:var(--link);text-decoration:none;padding:4px 2px;border-radius:8px;cursor:pointer}
   .crumbs a:active{background:var(--icon-bg)}
-  .crumbs .sep{opacity:.55}
-  .crumbs .cur{color:var(--text);font-weight:600;padding:5px 0}
+  .crumbs .sep{opacity:.45;font-size:12px}
+  .crumbs .cur{color:var(--text);font-weight:600;padding:4px 0}
   /* заголовок-раздел (Темы, Документы) — не похож на карточку */
-  .sec{display:flex;align-items:center;gap:8px;margin:18px 4px 6px;user-select:none;cursor:pointer}
-  .sec.static{cursor:default}
-  .sec .seclabel{font-size:11.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--hint);font-weight:700}
+  /* заголовок-раздел: «Темы» — заметная строка, но не карточка темы */
+  .sec{display:flex;align-items:center;gap:10px;margin:14px 0 8px;padding:10px 13px;background:var(--bg2);
+    border:1px solid var(--line);border-radius:14px;user-select:none;cursor:pointer}
+  .sec:active{background:var(--icon-bg)}
+  .sec.static{cursor:default;background:transparent;border:0;padding:0;margin:20px 4px 4px}
+  .sec .seclabel{font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--text);font-weight:750}
+  .sec.static .seclabel{font-size:11.5px;letter-spacing:.13em;color:var(--hint)}
   .sec .secmeta{margin-left:auto;font-size:12px;color:var(--hint)}
-  .sec .chev{width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:var(--hint);
-    font-size:14px;transition:transform .18s ease}
+  .sec .chev{width:26px;height:26px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+    color:var(--text);background:var(--icon-bg);font-size:14px;transition:transform .18s ease}
   .sec .chev.open{transform:rotate(180deg)}
   /* карточки тем — крупнее и цветнее обычных строк */
   .themecard{display:flex;align-items:center;gap:13px;background:var(--bg2);border:1px solid var(--line);
@@ -100,13 +110,15 @@
   .themecard .tic{width:44px;height:44px;border-radius:14px;display:flex;align-items:center;
     justify-content:center;font-size:22px;flex:none}
   /* главное действие темы (микс) — заполненная кнопка */
-  .mixbtn{display:flex;align-items:center;gap:12px;width:100%;border:0;border-radius:16px;padding:14px 16px;
-    margin:12px 0 4px;background:var(--btn);color:var(--btnText);cursor:pointer;text-align:left}
-  .mixbtn:active{transform:scale(.985)}
-  .mixbtn .mico{font-size:22px;flex:none}
-  .mixbtn .name{color:var(--btnText);font-size:16px}
-  .mixbtn .meta{color:var(--btnText);opacity:.85;font-size:12.5px;margin-top:2px}
-  .mixbtn .arrow{color:var(--btnText);opacity:.8}
+  .mixbtn{display:flex;align-items:center;gap:13px;width:100%;border:1px solid rgba(110,150,255,.24);
+    border-radius:16px;padding:13px 15px;margin:12px 0 4px;background:rgba(110,150,255,.10);
+    color:var(--text);cursor:pointer;text-align:left}
+  .mixbtn:active{transform:scale(.985);background:rgba(110,150,255,.15)}
+  .mixbtn .mico{font-size:21px;flex:none;width:40px;height:40px;border-radius:12px;
+    display:flex;align-items:center;justify-content:center;background:rgba(110,150,255,.16)}
+  .mixbtn .name{color:var(--text);font-size:16px;display:block}
+  .mixbtn .meta{color:var(--hint);font-size:12.5px;margin-top:3px;display:block}
+  .mixbtn .arrow{color:var(--hint)}
   /* «повторить ошибки» — второстепенное действие, пунктир */
   .revisit{display:flex;align-items:center;gap:12px;background:transparent;border:1px dashed var(--line);
     border-radius:16px;padding:11px 14px;margin:8px 0;cursor:pointer}
@@ -529,6 +541,8 @@
     /* гарантированный контраст карточек: чуть светлее фона в тёмной теме */
     if(dark){ if(lum(card)-lum(page) < 0.045){ card=hexRGB(mix(page,[255,255,255],0.09)); } }
     else    { if(lum(page)-lum(card) < 0.02){ card=hexRGB(mix(page,[0,0,0],0.05)); } }
+    /* в светлой теме не серый secondary_bg, а мягкий голубой оттенок */
+    if(!dark) card = hexRGB(mix(card, [232,240,251], 0.7));
     r.setProperty('--bg',mix(page,page,0));
     r.setProperty('--bg2',mix(card,card,0));
     if(t.text_color) r.setProperty('--text',t.text_color);
@@ -582,14 +596,14 @@
   function crumbs(items){
     var h='<div class="crumbs">';
     items.forEach(function(it,i){
-      if(i) h+='<span class="sep">›</span>';
+      if(i) h+='<span class="sep">/</span>';
       if(it.onclick && i<items.length-1) h+='<a onclick="'+it.onclick+'">'+esc(it.label)+'</a>';
       else h+='<span class="cur">'+esc(it.label)+'</span>';
     });
     return h+'</div>';
   }
-  function bottomBack(label, onclick){
-    return '<div class="backspace"></div><div class="backbar"><button onclick="'+onclick+'">← '+esc(label)+'</button></div>';
+  function topnav(backOnclick, backLabel, items){
+    return '<div class="topnav"><button class="navback" aria-label="'+esc(backLabel)+'" onclick="'+backOnclick+'">‹</button>'+crumbs(items)+'</div>';
   }
 
   function renderHome(){
@@ -703,7 +717,7 @@
   }
   function renderChangelog(){
     var h='';
-    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:'Что нового'}]);
+    h+=topnav('PV.home()','На главную',[{label:'Главная',onclick:'PV.home()'},{label:'Что нового'}]);
     h+='<div class="title" style="margin-top:2px">Что нового</div>';
     h+='<div class="subtitle">Коротко об изменениях в последних версиях.</div>';
     if(PREVIEW){
@@ -726,7 +740,7 @@
   function renderProfile(){
     var mode=S.profile.mode||'auto';
     var h='';
-    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:'Имя в рейтинге'}]);
+    h+=topnav('PV.home()','На главную',[{label:'Главная',onclick:'PV.home()'},{label:'Имя в рейтинге'}]);
     h+='<div class="title">Имя в рейтинге</div>';
     h+='<div class="subtitle">Так тебя увидят другие участники в таблице лидеров.</div>';
     var autoName='—';
@@ -753,7 +767,7 @@
     var lv={1:0,2:0,3:0};
     d.questions.forEach(function(q){ lv[Number(q.level||1)]=(lv[Number(q.level||1)]||0)+1; });
     var h='';
-    h+=crumbs([{label:'Главная',onclick:'PV.home()'},
+    h+=topnav('PV.openCat(\''+esc(c.id)+'\')','К теме',[{label:'Главная',onclick:'PV.home()'},
                {label:c.title,onclick:'PV.openCat(\''+esc(c.id)+'\')'},
                {label:(d.short||d.title)}]);
     h+='<div class="title" style="font-size:19px;line-height:1.3">'+esc(d.label||d.short||d.title)+'</div>';
@@ -769,7 +783,6 @@
     if(lv[2]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',2)">⭐ <b>Со звёздочкой</b> · '+lv[2]+'</button>';
     if(lv[3]) h+='<button class="lvlbtn" onclick="PV.startDoc(\''+esc(c.id)+'\',\''+esc(d.id)+'\',3)">🔥 <b>Ультра</b> · '+lv[3]+'</button>';
     h+='<button class="lvlbtn" onclick="PV.start(\''+esc(c.id)+'\',\''+esc(d.id)+'\')">📚 <b>Все вопросы подряд</b> · '+n+'</button>';
-    h+=bottomBack('К теме','PV.openCat(\''+esc(c.id)+'\')');
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
@@ -778,7 +791,7 @@
     var n=qCount(c);
     var hue=CAT_HUES[c.id]||210;
     var h='';
-    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:c.title}]);
+    h+=topnav('PV.home()','На главную',[{label:'Главная',onclick:'PV.home()'},{label:c.title}]);
     h+='<div class="title">'+esc(c.icon||'')+' '+esc(c.title)+'</div>';
     h+='<div class="subtitle">'+n+' '+plural(n,'вопрос','вопроса','вопросов')+' · '+c.docs.length+' '+plural(c.docs.length,'документ','документа','документов')+'</div>';
     h+='<div class="mixbtn" onclick="PV.start(\''+esc(c.id)+'\',null)"><span class="mico" style="width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:hsla('+hue+',65%,55%,.3)">🎲</span>'+
@@ -799,7 +812,6 @@
          '<div class="grow"><div class="name" style="font-size:14px;line-height:1.35">'+dlabel+'</div>'+
          '<div class="meta">'+dextra+'</div></div><div class="arrow">›</div></div>';
     });
-    h+=bottomBack('Назад','PV.home()');
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
@@ -938,7 +950,7 @@
   }
   function renderFeedback(){
     var h='';
-    h+=crumbs([{label:'Назад',onclick:'PV.fbBack()'},{label:'Обратная связь'}]);
+    h+=topnav('PV.fbBack()','Назад',[{label:'Назад',onclick:'PV.fbBack()'},{label:'Обратная связь'}]);
     if(S.fbSent){
       h+='<div class="card fb-ok"><div style="font-size:34px;line-height:1">✅</div>'+
          '<div class="name" style="margin-top:8px">Спасибо!</div>'+
@@ -978,7 +990,7 @@
     var resolved=resolvedTotal();
     var tone = acc>=80?'good':(acc>=50?'':'bad');
     var h='';
-    h+=crumbs([{label:'Главная',onclick:'PV.home()'},{label:(S.roundTitle||'Результат')}]);
+    h+=topnav('PV.home()','В меню',[{label:'Главная',onclick:'PV.home()'},{label:(S.roundTitle||'Результат')}]);
     h+='<div class="card center"><div class="meta">'+esc(S.roundTitle||'Результат')+'</div>'+
        '<div class="big '+(tone==='good'?'good':(tone==='bad'?'bad':''))+'">'+right+' / '+total+'</div>'+
        '<div class="meta">'+acc+'% верных · '+(acc>=80?'отлично':(acc>=50?'продолжай тренировку':'повтори материал'))+'</div>'+
