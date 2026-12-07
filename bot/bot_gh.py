@@ -684,7 +684,6 @@ def start_view(uid=None):
     rows = []
     if MINIAPP_URL:
         rows.append([{"text": "🎓 Открыть тренажёр", "web_app": {"url": MINIAPP_URL + "/"}}])
-    rows.append([{"text": "📚 Меню тем", "callback_data": "m"}])
     return text, kbd(rows)
 
 
@@ -993,8 +992,7 @@ def on_callback(cq):
     touch_activity(uid, chat_id)
 
     if data == "m":
-        body, kb = menu_view(uid)
-        return tg_send(chat_id, body, kb)
+        return tg_send(chat_id, "🎓 Тренажёр полностью в приложении — темы, экзамен и рейтинг.", app_kbd())
     if data.startswith("c:"):
         body, kb = category_view(uid, data.split(":", 1)[1])
         return tg_edit(chat_id, msg_id, body, kb)
