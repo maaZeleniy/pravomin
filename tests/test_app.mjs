@@ -406,7 +406,7 @@ function createFetchMock() {
 
 /* ───────────────────────── открытие сборки ───────────────────────── */
 
-function openApp(relPath) {
+function openApp(relPath, setup) {
   const file = path.join(ROOT, relPath);
   const html = readFileSync(file, "utf8");
   const sink = { errors: [], warnings: [] };
@@ -455,6 +455,7 @@ function openApp(relPath) {
       });
       safeDefine(window, "fetch", net.fetch);
       installTelegram(window, tg.webapp);
+      if (setup) setup(window, net);
       window.addEventListener("error", function (ev) {
         const msg = (ev && ev.message) || (ev && ev.error && ev.error.message) || String(ev);
         sink.errors.push({ kind: "window.error", detail: String(msg) });
@@ -1039,6 +1040,166 @@ function shortUrls(list) {
   return unique(list.map(function (c) { return c.url.replace(/^https:\/\/[a-z0-9]+\.supabase\.co/, "SB"); }));
 }
 
+/* Only a successful write + read-back of its own snapshot may confirm a result. */
+async function syncScenario() {
+  currentScenario = "синхронизация #9";
+  const key = "pravomin_stats_v1:1";
+  function reply(body, ok = true) {
+    return { ok, status: ok ? 200 : 503, json: async () => body };
+  }
+  function deferred() {
+    let release;
+    const promise = new Promise(resolve => { release = resolve; });
+    return { promise, release };
+  }
+  function mount(state, setup) {
+    const server = { state, writes: [], reads: 0 };
+    if (setup) setup(server);
+    const ctx = openApp(PROD_HTML, (win, net) => {
+      if (server.local) win.localStorage.setItem(key, JSON.stringify(server.local));
+      if (server.configure) server.configure(win);
+      win.fetch = async (url, init) => {
+        if (url.endsWith("/state_get")) {
+          server.reads++;
+          if (server.read) return server.read();
+          return reply([{ state: server.state }]);
+        }
+        if (!url.endsWith("/state_upsert")) return net.fetch(url, init);
+        const payload = JSON.parse(init.body);
+        server.writes.push(payload);
+        if (server.write) return server.write(payload);
+        server.state = payload.p_state;
+        return reply(null);
+      };
+    });
+    return { ...ctx, server };
+  }
+  function runExam(win) {
+    win.PV.exam();
+    for (let i = 0; i < 10; i++) {
+      win.PV.answer(0);
+      win.PV.next();
+    }
+  }
+  function status(doc) { return txt(doc.getElementById("sync-status")); }
+  function saved(doc) { return status(doc).includes("сохранено в облаке"); }
+  function stored(win) { return readJson(win, key); }
+  const old = { v: 1, uid: 1, sid: "app", ts: 1700000000000, perQ: [["fixture-009",1,1,0,1,1700000000000]], rounds: [] };
+  async function check(name, run, setup) {
+    await step("#9: " + name, async () => {
+      const ctx = mount(old, setup);
+      try {
+        await waitForHome(ctx);
+        await run(ctx.window, ctx.document, ctx.server);
+        assert(ctx.sink.errors.length === 0, errorReport(ctx.sink.errors));
+      } finally { closeApp(ctx); }
+    });
+  }
+  await check("старт без пустой записи, подтверждён именно завершённый экзамен", async (win, doc, server) => {
+    assert(!server.writes.length && !saved(doc), "чтение не должно подтверждать/перезаписывать результат");
+    assert(stored(win).perQ["fixture-009"].last === old.ts, "потеря миллисекунд");
+    runExam(win);
+    assert(!saved(doc), "раннее подтверждение");
+    await waitFor(() => saved(doc), "подтверждение записи");
+    assert(server.writes.length === 1 && server.writes[0].p_answered === 11, "не тот снимок");
+    assert(server.state.rounds.length === 1, "отправлен неполный результат");
+    win.PV.home();
+    assert(saved(doc), "статус на главной потерян");
+  });
+
+  for (const [label, failure] of [
+    ["HTTP-отказ", () => reply(null, false)],
+    ["обрыв сети", () => Promise.reject(new Error("offline"))],
+    ["успешный HTTP, но сервер вернул старые данные", () => reply(null)],
+    ["та же метка времени, но другая история раундов", (p, s) => {
+      s.state = { ...p.p_state, rounds: [] }; return reply(null);
+    }]
+  ]) await check(label + " → старое чтение → повтор", async (win, doc, s) => {
+    s.write = p => failure(p, s);
+    runExam(win);
+    await waitFor(() => status(doc).includes("на устройстве"), "локальный статус");
+    const before = s.reads;
+    s.state = old;
+    doc.dispatchEvent(new win.Event("visibilitychange"));
+    await waitFor(() => s.reads > before, "повторное чтение");
+    await wait(0);
+    assert(!saved(doc) && stored(win).answered === 11 && stored(win).rounds.length === 1,
+      "старое чтение подтвердило запись или испортило статистику");
+    s.write = null;
+    clickEl(doc.querySelector("#sync-retry"), "повтор");
+    await waitFor(() => saved(doc), "подтверждение повтора");
+    assert(s.writes.length === 2 && s.writes[1].p_state.rounds.length === 1, "дубли при повторе");
+  });
+
+  await check("поздний успех предыдущего экзамена не подтверждает следующий", async (win, doc, s) => {
+    const first = deferred(), second = deferred();
+    s.write = async p => {
+      await (s.writes.length === 1 ? first.promise : second.promise);
+      s.state = p.p_state;
+      return reply(null);
+    };
+    runExam(win);
+    await waitFor(() => s.writes.length === 1, "первая запись");
+    runExam(win);
+    await wait(0);
+    assert(s.writes.length === 1 && !saved(doc), "параллельная запись");
+    first.release();
+    await waitFor(() => s.writes.length === 2, "вторая запись");
+    assert(!saved(doc), "чужое подтверждение");
+    second.release();
+    await waitFor(() => saved(doc), "подтверждение второго экзамена");
+    assert(s.state.rounds.length === 2 && s.writes[1].p_answered === 21, "потеря результата");
+  });
+
+  await check("ошибка первого чтения блокирует запись до успешной загрузки", async (win, doc, s) => {
+    runExam(win);
+    await waitFor(() => status(doc).includes("на устройстве"), "локальное сохранение");
+    assert(!s.writes.length && stored(win).answered === 10, "запись вслепую");
+    s.read = null;
+    clickEl(doc.querySelector("#sync-retry"), "повтор начального чтения");
+    await waitFor(() => saved(doc), "запись после загрузки");
+    assert(s.writes.length === 1 && s.writes[0].p_answered === 11, "снимки не объединены");
+  }, s => { s.read = () => reply([], false); });
+
+  await check("после сброса старый снимок не воскрешает результат", async (win, doc, s) => {
+    win.PV.resetStats();
+    await waitFor(() => saved(doc), "подтверждение сброса");
+    s.state = old;
+    doc.dispatchEvent(new win.Event("visibilitychange"));
+    await wait(20);
+    assert(stored(win).answered === 0, "воскресли старые ответы");
+  });
+
+  await check("после перезапуска не отправляем сохранённый локально результат вслепую", async (win, doc, s) => {
+    assert(!s.writes.length && !saved(doc) && stored(win).answered === 2, "локальный результат не сохранён");
+    clickEl(doc.querySelector("#sync-retry"), "повтор после перезапуска");
+    await waitFor(() => saved(doc), "подтверждение после перезапуска");
+    assert(s.writes[0].p_answered === 2 && s.writes[0].p_anon && !s.writes[0].p_name, "данные или анонимность");
+  }, s => { s.local = { answered:1, right:1, perQ:{ "local-1":{a:1, r:1, last:old.ts+1} } }; });
+
+  await check("таймаут без ответа не оставляет вечную синхронизацию", async (win, doc, s) => {
+    const timer = win.setTimeout.bind(win);
+    win.setTimeout = (cb, ms) => timer(cb, ms === 12000 ? 1 : ms);
+    s.write = () => new Promise(() => {});
+    runExam(win);
+    await waitFor(() => status(doc).includes("на устройстве"), "таймаут записи");
+    assert(!saved(doc) && stored(win).rounds.length === 1, "потеря экзамена");
+  });
+
+  await check("прогресс незнакомой версии блокирует запись", async (win, doc, s) => {
+    runExam(win);
+    await waitFor(() => status(doc).includes("на устройстве"), "неизвестная версия");
+    assert(!s.writes.length && stored(win).answered === 10, "перезаписан неподдерживаемый формат");
+  }, s => { s.state = { ...old, v: 2 }; });
+
+  await check("сбой локального хранилища и сети: нет ложного обещания", async (win, doc, s) => {
+    s.write = () => reply(null, false);
+    runExam(win);
+    await waitFor(() => status(doc).includes("не закрывай"), "предупреждение");
+    assert(!saved(doc) && !stored(win), "статус хранилища некорректен");
+  }, s => { s.configure = win => { win.Storage.prototype.setItem = () => { throw new Error("quota"); }; }; });
+}
+
 async function main() {
   console.log("Смоук-тест мини-аппа «Правовой минимум ВС РФ» (jsdom, без сети)");
   console.log("Репозиторий: " + ROOT);
@@ -1056,6 +1217,7 @@ async function main() {
 
   await prodScenario();
   await previewScenario();
+  await syncScenario();
 
   console.log("\n════════════════════════════════════════════");
   console.log("Проверок пройдено: " + report.checks + " · провалов: " + failures.length);
