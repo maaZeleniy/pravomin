@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Правила репозитория
+    url: https://github.com/maaZeleniy/pravomin/blob/main/AGENTS.md
+    about: Правила разработки, релиза и проверки правомини.
+  - name: Общие правила AI-исполнителей
+    url: https://github.com/maaZeleniy/PleskovDEV/blob/main/agents/EXECUTOR_RULES.md
+    about: Границы автономности, формат issues и красные линии.

@@ -1,0 +1,44 @@
+name: "Баг (находка ИИ-исполнителя)"
+description: "Воспроизводимая ошибка в мини-аппе, боте или данных"
+title: "[BUG] "
+labels: ["bug", "source:agent"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Один issue — один воспроизводимый дефект. Проверь дубли в открытых и закрытых issues.
+        Не прикладывай токены, реальные данные пользователей и приватные логи.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема
+      description: "Что не так и где именно."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Доказательства и воспроизведение
+      description: "Шаги/команда, фактический результат, ссылки на файлы/строки, версия или SHA."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Влияние и приоритет
+  - type: textarea
+    id: verified
+    attributes:
+      label: Проверено / не проверено
+      description: "Команды и тесты, которые реально запускались; что не проверено."
+  - type: input
+    id: executor
+    attributes:
+      label: Исполнитель
+      description: "Например: Codex · observe · 2026-12-16"

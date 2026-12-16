@@ -1,0 +1,41 @@
+name: "Улучшение (находка ИИ-исполнителя)"
+description: "Предложение с доказанной проблемой, выгодой и способом проверки"
+title: "[IMPROVEMENT] "
+labels: ["enhancement", "source:agent"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Один issue — одно предложение. Сначала проверь дубли и прошлые отклонённые предложения.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Проблема и доказательства
+      description: "Что происходит сейчас, почему это плохо, ссылки/команды/файлы."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Предлагаемое изменение
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: Ожидаемая выгода и как её проверить
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Риски и стоимость
+  - type: textarea
+    id: verified
+    attributes:
+      label: Проверено / не проверено
+  - type: input
+    id: executor
+    attributes:
+      label: Исполнитель
+      description: "Например: Codex · observe · 2026-12-16"
