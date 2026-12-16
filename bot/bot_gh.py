@@ -17,6 +17,7 @@
     python3 bot.py --webhook --port 8080 --path /tg
     python3 bot.py --selftest
 """
+import copy
 import datetime
 import json
 import os
@@ -89,7 +90,7 @@ except Exception:
     MINIAPP_URL = ""
 # staging-бот ведёт на тестовую сборку мини-аппа
 MINIAPP_URL = (os.environ.get("MINIAPP_URL") or MINIAPP_URL).rstrip("/")
-STATS_LOCK = threading.Lock()
+STATS_LOCK = threading.RLock()
 
 
 # ---------------------------------------------------------------- utils
@@ -184,6 +185,8 @@ def _supabase_state_rest(path, method="GET", body=None, prefer=None):
 def load_stats():
     rows = _supabase_state_rest("/rest/v1/%s?select=uid,state" % STATE_TABLE)
     if not isinstance(rows, list):
+        if SUPABASE_SECRET and not TEST_MODE:
+            raise RuntimeError("Не удалось загрузить состояние бота; запуск остановлен до повторной попытки")
         return {}
     out = {}
     for r in rows or []:
@@ -195,25 +198,33 @@ def load_stats():
 
 
 def save_stats():
-    _STATE["dirty"] = True
+    with STATS_LOCK:
+        _STATE["dirty"] = True
+        _STATE["revision"] = _STATE.get("revision", 0) + 1
 
 
 def _flush_state():
-    if not _STATE.get("dirty") or not SUPABASE_SECRET:
+    if not SUPABASE_SECRET:
         return
-    items = []
-    for k, v in (STATS or {}).items():
-        try:
-            items.append({"uid": int(k), "state": v})
-        except Exception:
-            continue
+    with STATS_LOCK:
+        if not _STATE.get("dirty"):
+            return
+        revision = _STATE.get("revision", 0)
+        items = []
+        for k, v in (STATS or {}).items():
+            try:
+                items.append({"uid": int(k), "state": copy.deepcopy(v)})
+            except (TypeError, ValueError):
+                continue
     if not items:
         return
+    # Не удерживаем блокировку обработчика Telegram во время сетевого запроса.
     res = _supabase_state_rest("/rest/v1/%s?on_conflict=uid" % STATE_TABLE, method="POST",
                                body=items,
                                prefer="resolution=merge-duplicates,return=minimal")
-    if res is not None:
-        _STATE["dirty"] = False
+    with STATS_LOCK:
+        if res is not None and revision == _STATE.get("revision", 0):
+            _STATE["dirty"] = False
 
 
 def state_writer():
@@ -622,53 +633,101 @@ def _recompute_aggregates(st):
     st["perCat"] = percat
 
 
+def _time_ms(value):
+    """WebApp использует миллисекунды, бот исторически сохранял секунды."""
+    value = int(value or 0)
+    return value * 1000 if value < 10**11 else value
+
+
+def _merge_rounds(local, remote, newer):
+    # Не склеиваем разные раунды с одинаковым счётом за одну минуту:
+    # Mini App сохраняет ts, а у старых записей бота его нет.
+    first, second = (local, remote) if newer else (remote, local)
+    rounds = list(first)
+    for entry in second:
+        if entry in rounds:
+            rounds.remove(entry)
+    rounds.extend(second)
+    if all(x.get("ts") for x in rounds):
+        rounds.sort(key=lambda x: _time_ms(x["ts"]))
+    return rounds[-10:]
+
+
+def _merge_progress(st, row, state):
+    """Объединить два снимка v1; этот путь не публикует данные в states."""
+    remote_reset = _time_ms(state.get("resetAt"))
+    local_reset = _time_ms(st.get("resetAt"))
+    if remote_reset < local_reset:
+        return st
+    # Парсим во временную копию: ошибочная строка не должна очистить историю.
+    merged = dict(st)
+    merged.setdefault("lastDay", "")
+    merged.setdefault("dayStreak", 0)
+    per_q = dict(st.get("perQ") or {})
+    rounds = st.get("rounds") or []
+    if remote_reset > local_reset:
+        per_q = {k: v for k, v in per_q.items() if _time_ms(v.get("last")) > remote_reset}
+        rounds = [x for x in rounds if _time_ms(x.get("ts")) > remote_reset]
+        merged.update(resetAt=remote_reset)
+        if not per_q:
+            merged.update(lastDay="", dayStreak=0)
+    for item in state["perQ"]:
+        qid, a, r, w, since, last = item
+        if not isinstance(qid, str) or not all(type(v) is int and v >= 0 for v in (a, r, w, since, last)):
+            raise ValueError("invalid question")
+        old = per_q.get(qid)
+        if old is not None:
+            # Нельзя складывать итоговые счётчики: снимки могут иметь общую историю.
+            # При конфликте оставляем более поздний ответ, не уменьшая число попыток.
+            old_time, new_time = _time_ms(old.get("last")), _time_ms(last)
+            old_count = old.get("a") or 0
+            if new_time < old_time or a < old_count or (new_time == old_time and a == old_count):
+                continue
+        per_q[qid] = {"a": a, "r": r, "w": w, "since": since, "last": last}
+
+    local_active = _time_ms(st.get("lastActive"))
+    remote_active = max(_time_ms(row.get("last_active")), _time_ms(state.get("lastActive")))
+    remote_day = str(state.get("lastDay") or "")
+    remote_streak = int(state.get("dayStreak") or 0)
+    if remote_day > merged["lastDay"]:
+        merged.update(lastDay=remote_day, dayStreak=remote_streak)
+    elif remote_day == merged["lastDay"]:
+        merged["dayStreak"] = max(remote_streak, merged["dayStreak"])
+    merged["lastActive"] = max(local_active, remote_active) // 1000
+    merged["perQ"] = per_q
+    if not all(isinstance(x, dict) for x in state["rounds"]):
+        raise ValueError("invalid round")
+    merged["rounds"] = _merge_rounds(rounds, state["rounds"][-10:], remote_active > local_active)
+    merged["name"] = str(row.get("name") or "").strip()[:32]
+    merged["anon"] = bool(row.get("anon"))
+    _recompute_aggregates(merged)
+    return merged
+
+
 def sync_pull():
-    """Прогресс берём из Supabase — единственного источника правды."""
+    """Входящая синхронизация. Ответы бота остаются в bot_state."""
     if TEST_MODE:
         return
     rows = _sb_get("/rest/v1/states?select=uid,state,name,anon,answered,correct,day_streak,last_active")
-    changed = False
-    for r in rows:
+    for row in rows:
         try:
-            uid = int(r.get("uid") or 0)
+            uid = int(row.get("uid") or 0)
             if not uid or uid in TEST_UIDS:
                 continue
-            st = user_stats(uid)
-            state = r.get("state") or {}
-            per_q = {}
-            for item in (state.get("perQ") or []):
-                try:
-                    per_q[str(item[0])] = {"a": int(item[1]), "r": int(item[2]),
-                                           "w": int(item[3]), "since": int(item[4]),
-                                           "last": int(item[5])}
-                except Exception:
-                    continue
-            before = (st.get("answered"), st.get("right"), st.get("lastActive"),
-                      st.get("dayStreak"), len(st.get("perQ") or {}),
-                      st.get("name"), bool(st.get("anon")))
-            if per_q:
-                st["perQ"] = per_q
-            st["resetAt"] = int(state.get("resetAt") or 0)
-            st["dayStreak"] = int(state.get("dayStreak") or 0)
-            st["lastDay"] = str(state.get("lastDay") or "")
-            st["lastActive"] = int(r.get("last_active") or 0)
-            st["answered"] = int(r.get("answered") or 0)
-            st["right"] = int(r.get("correct") or 0)
-            st["name"] = str(r.get("name") or "").strip()[:32]
-            st["anon"] = bool(r.get("anon"))
-            st["rounds"] = (state.get("rounds") or [])[-10:]
-            _recompute_aggregates(st)
-            after = (st.get("answered"), st.get("right"), st.get("lastActive"),
-                     st.get("dayStreak"), len(st.get("perQ") or {}),
-                     st.get("name"), bool(st.get("anon")))
-            if before != after:
-                changed = True
-        except Exception:
+            state = row.get("state")
+            if (not isinstance(state, dict) or state.get("v") != 1
+                    or str(state.get("uid")) != str(uid)
+                    or not isinstance(state.get("perQ"), list)
+                    or not isinstance(state.get("rounds"), list)):
+                continue
+            with STATS_LOCK:
+                st = STATS.get(str(uid), {})
+                merged = _merge_progress(st, row, state)
+                if merged != st:
+                    user_stats(uid).update(merged)
+                    save_stats()
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             continue
-    if changed:
-        with STATS_LOCK:
-            save_stats()
-
 
 def sync_loop():
     time.sleep(10)
