@@ -53,7 +53,7 @@ SUPABASE_SECRET = os.environ.get("SUPABASE_SECRET") or ""
 TEST_MODE = os.environ.get("BOT_TEST_MODE") == "1"
 # таблица состояния: прод — bot_state, staging — bot_state_stg
 STATE_TABLE = os.environ.get("BOT_STATE_TABLE", "bot_state")
-CTX = ssl._create_unverified_context()
+CTX = ssl.create_default_context()
 ROUND_LIMIT = 10
 
 # через сколько секунд без активности напоминать (1-й, 2-й, 3-й раз)
