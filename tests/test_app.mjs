@@ -1161,6 +1161,30 @@ async function syncScenario() {
     assert(s.writes.length === 1 && s.writes[0].p_answered === 11, "снимки не объединены");
   }, s => { s.read = () => reply([], false); });
 
+  await check("первое чтение запоздало: новый ответ добавлен к прошлым по тому же вопросу", async (win, doc, s) => {
+    runExam(win);
+    const qid = Object.keys(stored(win).perQ)[0];
+    assert(!s.writes.length, "пустая запись до первого чтения");
+    const previous = { ...old, perQ: [[qid, 3, 2, 1, 0, old.ts]] };
+    s.read = null;
+    s.firstRead.release(reply([{ state: previous }]));
+    await waitFor(() => saved(doc), "подтверждение после позднего чтения");
+    assert(s.writes.length === 1 && s.writes[0].p_answered === 13 && stored(win).perQ[qid].a === 4,
+      "старые ответы по тому же вопросу затёрты");
+    doc.dispatchEvent(new win.Event("visibilitychange"));
+    await wait(0);
+    assert(stored(win).answered === 13, "повторное чтение удвоило ответы");
+  }, s => { s.firstRead = deferred(); s.read = () => s.firstRead.promise; });
+
+  await check("сброс до первого запуска не удаляет ответы текущего сеанса", async (win, doc, s) => {
+    runExam(win);
+    s.read = null;
+    s.firstRead.release(reply([{state:{ ...old, resetAt:old.ts-1000 }}]));
+    await waitFor(() => saved(doc), "подтверждение после старого сброса");
+    assert(s.writes[0].p_answered === 11 && s.state.resetAt === old.ts-1000,
+      "старый сброс скрыл ответы или потерялся");
+  }, s => { s.firstRead = deferred(); s.read = () => s.firstRead.promise; });
+
   await check("после сброса старый снимок не воскрешает результат", async (win, doc, s) => {
     win.PV.resetStats();
     await waitFor(() => saved(doc), "подтверждение сброса");

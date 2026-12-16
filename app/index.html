@@ -422,11 +422,16 @@
     if(!Array.isArray(rows) || rows.length>1) throw new Error('state_get');
     if(!rows.length || (rows[0] && rows[0].state===null)) return null;
     var state=rows[0] && rows[0].state;
+    var ids=new Set();
     if(!state || state.v!==1 || String(state.uid)!==String(uid) ||
        !Array.isArray(state.perQ) || !Array.isArray(state.rounds) ||
-       !state.perQ.every(function(q){ return Array.isArray(q) && q.length>=6 &&
-          typeof q[0]==='string' && !Object.prototype.hasOwnProperty.call(Object.prototype,q[0]) &&
-          q.slice(1,6).every(function(n){ return Number.isSafeInteger(n) && n>=0; }); }) ||
+       !Number.isSafeInteger(state.resetAt||0) || (state.resetAt||0)<0 ||
+       !state.perQ.every(function(q){
+         if(!Array.isArray(q) || q.length<6 || typeof q[0]!=='string' || ids.has(q[0]) ||
+            Object.prototype.hasOwnProperty.call(Object.prototype,q[0])) return false;
+         ids.add(q[0]);
+         return q.slice(1,6).every(function(n){ return Number.isSafeInteger(n) && n>=0; });
+       }) ||
        !state.rounds.every(function(r){ return r && typeof r==='object'; }))
       throw new Error('state v1');
     return state;
@@ -507,7 +512,11 @@
     var changed=false;
     var rRA=remote.resetAt||0, lRA=S.stats.resetAt||0;
     if(rRA < lRA) return false;
-    if(rRA > lRA){
+    if(rRA > lRA && SYNC.fresh && SYNC.dirty && rRA<SYNC.openedAt){
+      // Сброс предшествует всей этой сессии, её ответы уже относятся к новой истории.
+      S.stats.resetAt=rRA;
+      changed=true;
+    }else if(rRA > lRA){
       if(SYNC.dirty) throw new Error('conflicting reset');
       S.stats.perQ={}; S.stats.rounds=[]; S.stats.perCat={};
       S.stats.answered=0; S.stats.right=0; S.stats.dayStreak=0; S.stats.lastDay='';
@@ -519,7 +528,13 @@
       var existing=S.stats.perQ[qid];
       var cur=pqNorm(existing) || {a:0,r:0,w:0,since:0,last:0};
       var curLast=cur.last||0;
-      if(!existing || last>curLast ||
+      if(existing && SYNC.fresh){
+        // На чистом устройстве до первого успешного чтения записей не было.
+        // Только здесь точно известно, что наши попытки не входят в старые итоги.
+        S.stats.perQ[qid]={a:a+cur.a, r:r+cur.r, w:w+cur.w,
+          since:cur.w?cur.since:since+cur.since, last:Math.max(last,curLast)};
+        changed=true;
+      }else if(!existing || (last>curLast && a>=cur.a) ||
          (last===curLast && a>cur.a)){
         S.stats.perQ[qid]={a:a,r:r,w:w,since:since,last:last};
         changed=true;
@@ -550,6 +565,7 @@
       // Фоновый GET не подтверждает и не откатывает ещё не записанный раунд.
       if(SYNC.ready && (SYNC.dirty || rev!==SYNC.rev)) return;
       var changed=syncMerge(remote);
+      SYNC.fresh=false;
       if(SYNC.lastSync && !sameSnapshot(SYNC.confirmed,remote)){
         SYNC.lastSync=0;
         SYNC.confirmed=null;
@@ -641,6 +657,8 @@
     if(PREVIEW) return; /* локальный режим: без синхронизации, рейтинга и таймеров */
     SYNC.uid=syncUid();
     if(!SYNC.uid) return;
+    SYNC.openedAt=Date.now();
+    SYNC.fresh=!(S.stats.answered || S.stats.rounds.length || S.stats.resetAt || Object.keys(S.stats.perQ).length);
     syncPull();
     boardPull();
     setInterval(syncPull, 30000);
