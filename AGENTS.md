@@ -3,6 +3,17 @@
 Orientation for AI coding assistants (and humans) working on this project.
 Keep it short and true. Full release process: [docs/RELEASE.md](docs/RELEASE.md).
 
+## Общие правила для AI-исполнителей
+
+Репозиторий входит в контур PleskovDEV. Перед работой прочитать общие правила временных
+исполнителей: [PleskovDEV/agents/EXECUTOR_RULES.md](https://github.com/maaZeleniy/PleskovDEV/blob/main/agents/EXECUTOR_RULES.md).
+
+Кратко: по умолчанию режим `observe` — чтение, проверки и issues с доказательствами без изменения
+файлов; изменения — только в режиме `fix` через ветку и PR. Секреты, production, пользовательские
+данные, права доступа и чужие репозитории не трогать. Для найденных багов и улучшений использовать
+шаблоны `.github/ISSUE_TEMPLATE/` и метку `source:agent`. Правила ниже — проектные; при конфликте
+действует более строгое, а красные линии общих правил обязательны всегда.
+
 ## Что это
 
 Telegram-бот **@pravovs_bot** + мини-апп «Правовой минимум ВС РФ»: тренажёр из 536 вопросов
