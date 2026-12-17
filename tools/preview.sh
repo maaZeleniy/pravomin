@@ -9,10 +9,12 @@
 set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
+take_deploy_lock
 [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || die "тестовая сборка делается только с ветки main"
 if ! git diff --quiet || ! git diff --cached --quiet; then
   die "в рабочей копии есть незакоммиченные изменения — сначала закоммить их"
 fi
+require_published_main || die "main не совпадает с origin/main — тест не публикую"
 
 VER="$(tr -d '[:space:]' < VERSION)"
 SHA="$(git rev-parse HEAD)"
@@ -20,13 +22,16 @@ SHORT="$(git rev-parse --short HEAD)"
 
 info "гейт перед тестовой сборкой"
 bash tools/check.sh || die "гейт не пройден — тест не публикую"
+if [ "$(git rev-parse HEAD)" != "$SHA" ] || ! git diff --quiet || ! git diff --cached --quiet; then
+  die "состав main изменился во время тестовой сборки — повтори"
+fi
 
 info "собираю тестовую сборку v$VER ($SHORT)"
 bash tools/build.sh --preview >/dev/null
 [ -s dist/preview/index.html ] || die "превью-сборка не создана"
 
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+add_cleanup_path "$STAGE"
 cp dist/preview/index.html "$STAGE/index.html"
 printf 'User-agent: *\nDisallow: /\n' > "$STAGE/robots.txt"
 python3 - "$VER" "$SHA" "$SHORT" > "$STAGE/meta.json" <<'PY'

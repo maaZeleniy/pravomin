@@ -19,10 +19,25 @@
 /srv/pravomin/test/releases/<id>/     index.html (превью), meta.json, robots.txt
 /srv/pravomin/test/current            симлинк на активный тест
 /srv/pravomin/bot/current             симлинк на bot/ активного релиза
-/etc/pravomin/bot.env                 секреты бота (600, root): TELEGRAM_TOKEN, SUPABASE_SECRET и др.
+/etc/pravomin/bot.env                 секреты бота (600, root)
 /etc/systemd/system/pravomin-bot.service
 /etc/nginx/sites-available/pravomin   конфиг из deploy/nginx-pravomin.conf
 ```
+
+`/etc/pravomin/bot.env`:
+
+```text
+TELEGRAM_TOKEN=...        # токен @pravovs_bot
+SUPABASE_SECRET=...       # ключ Supabase для состояния/отзывов бота
+MINIAPP_URL=https://kodeks.svodvs.ru/
+GH_REPO=maaZeleniy/pravomin
+# GITHUB_TOKEN=...        # нужен для переноса отзывов в GitHub issues (issues:write)
+```
+
+На этом VPS `api.telegram.org` резолвится в `149.154.166.110`, который недоступен
+(таймаут), поэтому в `/etc/hosts` закреплён рабочий IP:
+`149.154.167.220 api.telegram.org`. Если бот перестанет получать обновления —
+проверь этот IP и доступность `curl --resolve api.telegram.org:443:149.154.167.220 https://api.telegram.org/`.
 
 Сертификат Let's Encrypt: `/etc/letsencrypt/live/svodvs.ru/` на 4 имени
 (`svodvs.ru`, `www.svodvs.ru`, `kodeks.svodvs.ru`, `test.kodeks.svodvs.ru`), продлевается certbot.
@@ -37,5 +52,5 @@
 - `tools/rollback.sh` — откат прода на уже выложенный релиз;
 - `tools/status.sh` — состояние main, теста, прода и бота.
 
-Секреты в git не хранятся. После переноса бота GitHub Actions `bot.yml` отключён:
+Секреты в git не хранятся. После переноса бота workflow `bot.yml` удалён из репозитория:
 два процесса на одном токене Telegram конфликтуют (409).

@@ -46,7 +46,7 @@ main ──(разработка, сколько угодно коммитов)�
 - Теги `vX.Y.Z` ставятся на коммиты `release`; они — история выпусков и основа отката.
 - Боевой бот работает на VPS: `/srv/pravomin/bot/current` → `bot/` активного релиза,
   systemd-юнит `pravomin-bot`, секреты в `/etc/pravomin/bot.env` (600, root).
-  Старый workflow `bot.yml` в GitHub Actions отключён: два процесса на одном токене
+  Старый workflow `bot.yml` в GitHub Actions удалён: два процесса на одном токене
   Telegram конфликтуют (409).
 
 ## Как копить изменения (батчинг)

@@ -9,10 +9,10 @@
 #
 #   2) Выпуск в прод (только после личной приёмки):
 #        tools/release.sh ship X.Y.Z --approve
-#      Требует, чтобы тестовый контур отдавал ровно текущий main (meta.json),
-#      и только тогда собирает артефакты, ставит тег vX.Y.Z, выкладывает их
-#      на https://kodeks.svodvs.ru/, перезапускает бота и проверяет прод.
-#      При сбое — автоматический откат на предыдущий релиз на сервере.
+#      Требует, чтобы тестовый контур отдавал ровно текущий опубликованный main
+#      (meta.json), и только тогда собирает артефакты, ставит тег vX.Y.Z,
+#      выкладывает их на https://kodeks.svodvs.ru/, перезапускает бота и
+#      проверяет прод. При сбое — автоматический откат на предыдущий релиз.
 set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
@@ -88,6 +88,10 @@ case "$MODE" in
     if ! git diff --quiet || ! git diff --cached --quiet; then
       die "в рабочей копии есть незакоммиченные изменения — сначала закоммить их"
     fi
+    require_published_main || die "main не совпадает с origin/main"
+    if [ -n "$(git ls-remote --tags origin "refs/tags/v$NEW")" ]; then
+      die "тег v$NEW уже существует на origin — выбери следующий номер"
+    fi
 
     CUR="$(tr -d '[:space:]' < VERSION)"
     python3 -c '
@@ -144,20 +148,24 @@ if p(sys.argv[2]) <= p(sys.argv[1]):
       die "прод-выпуск требует явного --approve после личной приёмки владельцем"
     fi
 
+    take_deploy_lock
     [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || die "выпуск — только с ветки main"
     if ! git diff --quiet || ! git diff --cached --quiet; then
       die "в рабочей копии есть незакоммиченные изменения"
     fi
+    require_published_main || die "main не совпадает с origin/main — выпуск остановлен"
 
     VER="$(tr -d '[:space:]' < VERSION)"
     [ "$VER" = "$NEW" ] || die "VERSION=$VER, а выпускаем $NEW — подготовь релиз через prepare"
     MAIN_SHA="$(git rev-parse HEAD)"
     SHORT="$(git rev-parse --short HEAD)"
 
-    release_sync
+    release_sync || die "не удалось синхронизировать release"
     if git -C "$REL_WT" rev-parse -q --verify "refs/tags/v$NEW" >/dev/null 2>&1; then
       die "тег v$NEW уже существует — версия уже выпускалась"
     fi
+    PREV_SERVER="$(server_current_release)" || die "не удалось определить текущий релиз на сервере — отказ"
+    [ -n "$PREV_SERVER" ] || die "на сервере не найден текущий релиз — отказ"
 
     # Проверяем, что тестовый контур — это ровно текущий main.
     info "сверяю тестовый контур с main ($SHORT)"
@@ -177,26 +185,25 @@ PY
 
     info "полный гейт перед продом"
     bash tools/check.sh || die "гейт не пройден — в прод не публикую"
+    if [ "$(git rev-parse HEAD)" != "$MAIN_SHA" ] || ! git diff --quiet || ! git diff --cached --quiet; then
+      die "состав main изменился во время релиза — выпуск остановлен"
+    fi
     bash tools/build.sh >/dev/null
 
-    # ---- публикация артефактов в release и тег -----------------------------
-    info "публикую артефакты в release и тег v$NEW"
+    # ---- артефакты: локальный release + тег, пока без пуша ------------------
+    info "собираю артефакты релиза в release"
     PREV_REL="$(git -C "$REL_WT" rev-parse HEAD)"
     PREV_REL_VER="$(git -C "$REL_WT" show HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || echo '?')"
     stage_dist
     commit_release "release v$NEW from main@$SHORT" || die "в release нечего публиковать"
     git -C "$REL_WT" tag "v$NEW"
-    if ! git -C "$REL_WT" push -q origin release; then
-      git -C "$REL_WT" tag -d "v$NEW" >/dev/null 2>&1 || true
-      git -C "$REL_WT" reset -q --hard "$PREV_REL"
-      die "не удалось запушить release-ветку"
-    fi
-    git -C "$REL_WT" push -q origin "v$NEW" || die "не удалось запушить тег v$NEW"
 
-    # ---- выкладка на VPS ----------------------------------------------------
     STAGE="$(mktemp -d)"
-    trap 'rm -rf "$STAGE"' EXIT
-    git -C "$REL_WT" archive "v$NEW" index.html VERSION CHANGELOG.md bot | tar -x -C "$STAGE"
+    add_cleanup_path "$STAGE"
+    cp dist/index.html "$STAGE/index.html"
+    cp dist/VERSION "$STAGE/VERSION"
+    cp dist/CHANGELOG.md "$STAGE/CHANGELOG.md"
+    cp -a dist/bot "$STAGE/bot"
     python3 - "$NEW" "$MAIN_SHA" > "$STAGE/meta.json" <<'PY'
 import datetime, json, sys
 ver, sha = sys.argv[1], sys.argv[2]
@@ -208,27 +215,33 @@ print(json.dumps({
 }, ensure_ascii=False))
 PY
 
-    PREV_SERVER="$(server_current_release)"
     rollback_after_fail() {
+      local reason="$1"
       echo
-      info "АВТООТКАТ: возвращаю прод на ${PREV_SERVER:-предыдущее состояние}"
-      if [ -n "$PREV_SERVER" ]; then
-        remote_switch_link "$PROD_ROOT/releases/$PREV_SERVER" "$PROD_ROOT/current" || true
+      info "АВТООТКАТ ($reason): возвращаю прод на $PREV_SERVER"
+      if remote_switch_link "$PROD_ROOT/releases/$PREV_SERVER" "$PROD_ROOT/current"; then
         if remote "test -d '$PROD_ROOT/releases/$PREV_SERVER/bot'"; then
           remote_switch_link "$PROD_ROOT/releases/$PREV_SERVER/bot" "$BOT_ROOT/current" || true
         fi
-        remote "systemctl restart pravomin-bot" >/dev/null 2>&1 || true
+        restart_bot >/dev/null 2>&1 || info "бот после отката не подтвердился — проверь журнал"
+      else
+        echo "✗ откат сервера не удался — сайт может остаться на новом релизе" >&2
       fi
       git -C "$REL_WT" reset -q --hard "$PREV_REL" || true
-      git -C "$REL_WT" push -q -f origin release || true
       git -C "$REL_WT" tag -d "v$NEW" >/dev/null 2>&1 || true
-      git -C "$REL_WT" push -q origin ":refs/tags/v$NEW" 2>/dev/null || true
       die "релиз v$NEW НЕ выпущен; прод на v$PREV_REL_VER"
     }
 
-    deploy_prod "$STAGE" "$NEW" || rollback_after_fail
-    wait_live_version "$NEW" "$PROD_URL" 60 || rollback_after_fail
-    restart_bot || rollback_after_fail
+    # ---- выкладка на VPS (пока release-ветка и тег только локальные) -------
+    if ! deploy_prod "$STAGE" "$NEW"; then rollback_after_fail "выкладка на VPS"; fi
+    if ! wait_live_version "$NEW" "$PROD_URL" 60; then rollback_after_fail "живой сайт не отдал новую версию"; fi
+    if ! restart_bot; then rollback_after_fail "бот не поднялся"; fi
+
+    # ---- публикация release и тега одной атомарной операцией ----------------
+    info "публикую release и тег v$NEW"
+    if ! git -C "$REL_WT" push --atomic -q origin release "refs/tags/v$NEW"; then
+      rollback_after_fail "не удалось запушить release/тег"
+    fi
 
     # ---- GitHub Release -----------------------------------------------------
     info "создаю GitHub Release"
@@ -243,7 +256,7 @@ PY
     echo "   сайт:  $PROD_URL"
     echo "   тест:  $TEST_URL"
     echo "   бот:   @pravovs_bot (systemd pravomin-bot)"
-    echo "   тег:   v$NEW, откат: tools/rollback.sh -y v$PREV_REL_VER"
+    echo "   тег:   v$NEW, откат: tools/rollback.sh -y $PREV_SERVER"
     ;;
 
   *)

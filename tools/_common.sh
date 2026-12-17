@@ -8,7 +8,7 @@
 # Файлы на VPS:
 #   /srv/pravomin/test/releases/<sha>-<time>/  — тестовые сборки
 #   /srv/pravomin/test/current                 — симлинк на активный тест
-#   /srv/pravomin/prod/releases/<version>/     — релизные артефакты
+#   /srv/pravomin/prod/releases/vX.Y.Z/        — релизные артефакты
 #   /srv/pravomin/prod/current                 — симлинк на активный прод
 #   /srv/pravomin/bot/current                  — симлинк на bot/ активного релиза
 #   /etc/pravomin/bot.env                      — секреты бота (600, root)
@@ -25,12 +25,12 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
 REL_WT="${PRAVOMIN_RELEASE_WT:-$(cd "$REPO/.." && pwd)/pravomin-release}"
-
 PROD_URL="https://kodeks.svodvs.ru/"
 TEST_URL="https://test.kodeks.svodvs.ru/"
 SSH_TARGET="${PRAVOMIN_SSH_TARGET:-root@138.16.227.233}"
 SSH_PORT="${PRAVOMIN_SSH_PORT:-2233}"
-SSH_OPTS=(-p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20)
+SSH_OPTS=(-p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20
+          -o ControlMaster=no -o ControlPath=none)
 PROD_ROOT="/srv/pravomin/prod"
 TEST_ROOT="/srv/pravomin/test"
 BOT_ROOT="/srv/pravomin/bot"
@@ -40,25 +40,89 @@ soft_fail() { echo "✗ $*" >&2; return 1; }
 info() { echo "▸ $*"; }
 ok()   { echo "✓ $*"; }
 
+DEPLOY_LOCK=""
+CLEANUP_PATHS=()
+
+cleanup_deploy() {
+  local p
+  for p in "${CLEANUP_PATHS[@]}"; do
+    [ -n "$p" ] && rm -rf "$p" 2>/dev/null || true
+  done
+  if [ -n "$DEPLOY_LOCK" ]; then
+    rmdir "$DEPLOY_LOCK" 2>/dev/null || true
+  fi
+}
+
+install_cleanup_trap() {
+  trap cleanup_deploy EXIT
+}
+
+# Зарегистрировать временный путь, который нужно удалить на выходе.
+add_cleanup_path() {
+  CLEANUP_PATHS+=("$1")
+  install_cleanup_trap
+}
+
 repo_slug() {
   local u; u="$(git remote get-url origin)"
   echo "$u" | sed -E 's#.*github\.com[:/]##; s#\.git$##'
+}
+
+# Не давать двум публикациям идти одновременно.
+take_deploy_lock() {
+  local lock="${TMPDIR:-/tmp}/pravomin-deploy.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    die "уже идёт другая публикация ($lock) — дождись её завершения"
+  fi
+  DEPLOY_LOCK="$lock"
+  install_cleanup_trap
+}
+
+# Проверить, что локальный main — ровно опубликованный origin/main.
+require_published_main() {
+  local local_sha remote_sha
+  git fetch -q origin main || return 1
+  local_sha="$(git rev-parse HEAD)"
+  remote_sha="$(git rev-parse origin/main)"
+  if [ "$local_sha" != "$remote_sha" ]; then
+    soft_fail "main ($local_sha) не равен origin/main ($remote_sha) — сначала запушь main"
+    return 1
+  fi
+  return 0
 }
 
 remote() {
   ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$@"
 }
 
-# Положить каталог на VPS в новый путь (tar по ssh). Путь не должен существовать.
+# Положить каталог на VPS: сначала во временный путь, затем атомарно в целевой.
+# Целевой путь не должен существовать.
 remote_put_tree() {
-  local src="$1" dest="$2"
+  local src="$1" dest="$2" tmp
   case "$dest" in
     /srv/pravomin/*) ;;
-    *) die "отказ: путь вне /srv/pravomin/: $dest" ;;
+    *) soft_fail "отказ: путь вне /srv/pravomin/: $dest"; return 1 ;;
   esac
-  [ -d "$src" ] || die "нет локального каталога для выгрузки: $src"
-  remote "set -e; test ! -e '$dest' || { echo 'уже существует: $dest' >&2; exit 1; }; mkdir -p '$dest'"
-  tar -C "$src" -cf - . | remote "set -e; tar -xf - -C '$dest'; chmod -R a+rX '$dest'"
+  if [ ! -d "$src" ]; then
+    soft_fail "нет локального каталога для выгрузки: $src"
+    return 1
+  fi
+  tmp="${dest}.incoming.$$"
+  if ! remote "set -e; test ! -e '$dest'; mkdir -p '$tmp'"; then
+    soft_fail "не удалось подготовить каталог на сервере: $dest"
+    return 1
+  fi
+  if ! tar -C "$src" -cf - . | remote "set -e; tar -xf - -C '$tmp'"; then
+    remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    soft_fail "не удалось выгрузить $src"
+    return 1
+  fi
+  if ! remote "set -e; chmod -R a+rX '$tmp'; mv -T '$tmp' '$dest'"; then
+    remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    soft_fail "не удалось атомарно включить $dest"
+    return 1
+  fi
+  return 0
 }
 
 # Атомарно переключить симлинк через временное имя.
@@ -66,26 +130,39 @@ remote_switch_link() {
   local target="$1" link="$2"
   case "$link" in
     /srv/pravomin/*) ;;
-    *) die "отказ: симлинк вне /srv/pravomin/: $link" ;;
+    *) soft_fail "отказ: симлинк вне /srv/pravomin/: $link"; return 1 ;;
   esac
-  remote "set -e; ln -sfn '$target' '$link.next'; mv -Tf '$link.next' '$link'"
+  case "$target" in
+    /srv/pravomin/*) ;;
+    *) soft_fail "отказ: цель симлинка вне /srv/pravomin/: $target"; return 1 ;;
+  esac
+  if ! remote "set -e; ln -sfn '$target' '$link.next'; mv -Tf '$link.next' '$link'"; then
+    soft_fail "не удалось переключить симлинк $link"
+    return 1
+  fi
+  return 0
 }
 
 # Рабочая копия release-ветки. Создаётся один раз.
 ensure_rel_wt() {
   if [ ! -e "$REL_WT/.git" ]; then
     info "создаю worktree release → $REL_WT"
-    git worktree add --force "$REL_WT" release >/dev/null
+    git worktree add --force "$REL_WT" release >/dev/null || return 1
   fi
+  return 0
 }
 
-# Привести release-ветку к origin.
+# Привести release-ветку к origin (любая ошибка — явный отказ).
 release_sync() {
-  ensure_rel_wt
-  git -C "$REL_WT" fetch -q --tags origin 2>/dev/null || true
-  git -C "$REL_WT" checkout -q release 2>/dev/null || true
-  git -C "$REL_WT" reset -q --hard origin/release 2>/dev/null \
-    || die "не удалось синхронизировать release-ветку (origin/release не найден?)"
+  ensure_rel_wt || { soft_fail "не удалось создать worktree release"; return 1; }
+  git -C "$REL_WT" fetch -q --tags origin || { soft_fail "не удалось получить origin"; return 1; }
+  git -C "$REL_WT" checkout -q release || { soft_fail "не удалось перейти на release"; return 1; }
+  git -C "$REL_WT" reset -q --hard origin/release || { soft_fail "не удалось сбросить release к origin/release"; return 1; }
+  if [ "$(git -C "$REL_WT" rev-parse --abbrev-ref HEAD)" != "release" ]; then
+    soft_fail "worktree release не на ветке release"
+    return 1
+  fi
+  return 0
 }
 
 # Разложить dist/ в рабочую копию release: там остаются ТОЛЬКО артефакты.
@@ -148,57 +225,51 @@ except Exception:
 ' "$TEST_URL"
 }
 
-test_meta_field() {
-  local field="$1"
-  fetch_test_meta | python3 -c '
-import json, sys
-field = sys.argv[1]
-try:
-    d = json.load(sys.stdin)
-    print(d.get(field, ""), end="")
-except Exception:
-    pass
-' "$field"
-}
-
 # ---- VPS: тест и прод -------------------------------------------------------
 
 deploy_test() {
-  local stage="$1" sha="$2" ver="$3"
-  local rid="${sha:0:12}-$(date +%Y%m%d%H%M%S)"
-  local dest="$TEST_ROOT/releases/$rid"
+  local stage="$1" sha="$2" ver="$3" rid dest
+  rid="${sha:0:12}-$(date +%Y%m%d%H%M%S)"
+  dest="$TEST_ROOT/releases/$rid"
   info "выкладываю тестовую сборку v$ver ($sha) → $dest"
-  remote_put_tree "$stage" "$dest"
-  remote_switch_link "$dest" "$TEST_ROOT/current"
+  remote_put_tree "$stage" "$dest" || return 1
+  remote_switch_link "$dest" "$TEST_ROOT/current" || return 1
   ok "тестовый контур переключён"
+  return 0
 }
 
 # Выложить релиз в прод и переключить прод-сайт и бота. Путь версии уникален.
 deploy_prod() {
-  local stage="$1" ver="$2"
-  local dest="$PROD_ROOT/releases/v$ver"
+  local stage="$1" ver="$2" dest
+  dest="$PROD_ROOT/releases/v$ver"
   info "выкладываю релиз v$ver → $dest"
-  remote_put_tree "$stage" "$dest"
-  remote_switch_link "$dest" "$PROD_ROOT/current"
-  remote_switch_link "$dest/bot" "$BOT_ROOT/current"
+  remote "mkdir -p '$BOT_ROOT'" || return 1
+  remote_put_tree "$stage" "$dest" || return 1
+  remote_switch_link "$dest" "$PROD_ROOT/current" || return 1
+  remote_switch_link "$dest/bot" "$BOT_ROOT/current" || return 1
   ok "прод-сайт и каталог бота переключены на $dest"
+  return 0
 }
 
-# Проверить, что боевой бот жив и в журнале нет явных ошибок за последние секунды.
+# Проверить, что боевой бот жив и в журнале после рестарта нет явных ошибок.
 bot_verify() {
-  local max="${1:-30}" t0
+  local since="${1:-}" max="${2:-30}" t0 out
+  [ -n "$since" ] || { soft_fail "bot_verify: не передано время старта"; return 1; }
   t0="$(date +%s)"
   info "проверяю боевого бота (systemd)"
   while :; do
     if remote "systemctl is-active --quiet pravomin-bot"; then
-      local bad
-      bad="$(remote "journalctl -u pravomin-bot --since '2 minutes ago' --no-pager 2>/dev/null | grep -E 'Traceback|409' | tail -3" || true)"
-      if [ -z "$bad" ]; then
-        ok "pravomin-bot активен, ошибок старта нет"
-        return 0
+      if ! out="$(remote "journalctl -u pravomin-bot --since '$since' --no-pager 2>&1")"; then
+        soft_fail "не удалось прочитать журнал бота"
+        return 1
       fi
-      soft_fail "в журнале бота есть ошибки: $bad"
-      return 1
+      if printf '%s\n' "$out" | grep -Eq 'Traceback|dispatch error|loop error|409'; then
+        soft_fail "в журнале бота после запуска есть ошибки"
+        printf '%s\n' "$out" | grep -E 'Traceback|dispatch error|loop error|409' | tail -3 >&2
+        return 1
+      fi
+      ok "pravomin-bot активен, ошибок запуска нет"
+      return 0
     fi
     if [ $(( $(date +%s) - t0 )) -ge "$max" ]; then
       soft_fail "pravomin-bot не активен за ${max}s"
@@ -209,39 +280,54 @@ bot_verify() {
 }
 
 restart_bot() {
+  local since
   info "перезапускаю боевого бота"
-  remote "systemctl restart pravomin-bot"
-  bot_verify 30
+  since="$(remote "date '+%Y-%m-%d %H:%M:%S'")" || { soft_fail "не удалось узнать время на сервере"; return 1; }
+  remote "systemctl restart pravomin-bot" || { soft_fail "systemctl restart pravomin-bot не выполнен"; return 1; }
+  sleep 5
+  bot_verify "$since" 30 || return 1
+  return 0
 }
 
 # Список релизов на сервере (новые сверху).
 server_releases() {
-  remote "ls -1 '$PROD_ROOT/releases' 2>/dev/null | sort -V -r"
+  remote "ls -1 '$PROD_ROOT/releases' 2>/dev/null | sort -V -r" || return 1
 }
 
-# Текущая версия прод-каталога на сервере (по симлинку).
+# Текущая версия прод-каталога на сервере (по симлинку). Ошибка SSH = ошибка.
 server_current_release() {
-  remote "basename \"\$(readlink -f '$PROD_ROOT/current')\" 2>/dev/null" || true
+  local out
+  out="$(remote "readlink -f '$PROD_ROOT/current'")" || return 1
+  [ -n "$out" ] || return 1
+  remote "test -e '$PROD_ROOT/current'" || return 1
+  basename "$out"
 }
 
 # Откатить прод на уже выложенную версию (только сервер, без git-истории).
 rollback_server() {
-  local ver="$1"
-  [ -n "$ver" ] || die "нужна версия для отката"
+  local ver="$1" dir
   case "$ver" in
     v*) dir="$ver" ;;
     *)  dir="v$ver" ;;
   esac
-  remote "test -d '$PROD_ROOT/releases/$dir'" || die "на сервере нет релиза $dir"
-  remote_switch_link "$PROD_ROOT/releases/$dir" "$PROD_ROOT/current"
-  remote_switch_link "$PROD_ROOT/releases/$dir/bot" "$BOT_ROOT/current"
+  case "$dir" in
+    v[0-9]*.[0-9]*.[0-9]*) ;;
+    *) soft_fail "некорректная версия для отката: $ver"; return 1 ;;
+  esac
+  if ! remote "test -f '$PROD_ROOT/releases/$dir/bot/bot_gh.py' && test -f '$PROD_ROOT/releases/$dir/VERSION'"; then
+    soft_fail "на сервере нет полного релиза $dir"
+    return 1
+  fi
+  remote_switch_link "$PROD_ROOT/releases/$dir" "$PROD_ROOT/current" || return 1
+  remote_switch_link "$PROD_ROOT/releases/$dir/bot" "$BOT_ROOT/current" || return 1
   ok "прод-файлы переключены на $dir"
-  restart_bot || true
+  restart_bot || return 1
+  return 0
 }
 
 # Release-теги, новые сверху.
 release_tags() {
-  ensure_rel_wt
+  ensure_rel_wt || return 1
   git -C "$REL_WT" fetch -q --tags origin 2>/dev/null || true
   git -C "$REL_WT" tag -l 'v*' --sort=-v:refname
 }

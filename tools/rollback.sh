@@ -26,6 +26,9 @@ if [ -z "$REF" ]; then
   REF="$(server_releases | awk -v cur="$CURRENT" 'found{print; exit} $0==cur{found=1}')"
   [ -n "$REF" ] || die "на сервере нет предыдущего релиза — укажи версию: tools/rollback.sh -y v1.4.2"
 fi
+if [[ ! "$REF" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  die "некорректная версия для отката: $REF (ожидается vX.Y.Z)"
+fi
 case "$REF" in
   v*) DIR="$REF" ;;
   *)  DIR="v$REF" ;;

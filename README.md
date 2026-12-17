@@ -43,7 +43,7 @@ main (исходники, разработка)
 - **Теги `vX.Y.Z`** ставятся на коммиты `release` — это история выпусков; на VPS каталог
   `/srv/pravomin/prod/releases/vX.Y.Z/` и симлинк `current`.
 - **Боевой бот** работает на VPS под systemd (`pravomin-bot`), код и банк — из активного релиза.
-  GitHub Actions `bot.yml` после переноса отключён.
+  старый GitHub Actions workflow бота удалён из репозитория.
 
 ## Структура
 
@@ -67,7 +67,6 @@ tools/
   serve.py                локальный сервер мини-аппа (127.0.0.1:8787)
 tests/                    автотесты: валидатор банка, юнит/реплей бота, jsdom-смоук мини-аппа
 .github/workflows/
-  bot.yml                 старый прод-бот в Actions (отключён после переезда на VPS)
   bot-staging.yml         тестовый бот для проверки кода до релиза (по желанию)
   verify.yml              CI: гейт на каждый пуш в main
 docs/RELEASE.md           подробно про процесс релиза, превью, откат
@@ -112,8 +111,8 @@ tools/release.sh ship 1.5.0 --approve
   Секреты — `/etc/pravomin/bot.env` (600, root), в git не попадают.
 - Состояние и прогресс — в Supabase (проект `mjrtstcljcjelgmdfdvq`), «публичная» конфигурация в
   `bot/sync.json`; сервисный ключ — секрет `SUPABASE_SECRET` репозитория.
-- Секреты репозитория: `TELEGRAM_TOKEN`, `SUPABASE_SECRET`, опционально `TELEGRAM_TOKEN_STAGING`
-  (для тестового бота @pravomin_test_bot).
+- Секреты на VPS: `/etc/pravomin/bot.env` (600, root) — `TELEGRAM_TOKEN`, `SUPABASE_SECRET`,
+  `MINIAPP_URL`, `GH_REPO`, опционально `GITHUB_TOKEN` для отзывов → issues.
 - Тестовый режим кода: `BOT_TEST_MODE=1` выключает синхронизацию, отзывы и оплату;
   `BOT_STATE_TABLE=bot_state_stg` — отдельная таблица состояния; `MINIAPP_URL` переопределяет
   ссылку на мини-апп; `BOT_BANK` — путь к банку вопросов.
