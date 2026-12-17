@@ -1,0 +1,29 @@
+[Unit]
+Description=PleskovDEV test bot (@pleskovdev_test_bot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pravomin
+Group=pravomin
+WorkingDirectory=/srv/pravomin/test/current/bot
+EnvironmentFile=/etc/pravomin/bot-test.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /srv/pravomin/test/current/bot/bot_gh.py --poll
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

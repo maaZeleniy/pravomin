@@ -22,6 +22,9 @@
 /etc/pravomin/bot.env                 секреты бота (600, root)
 /etc/systemd/system/pravomin-bot.service
 /etc/nginx/sites-available/pravomin   конфиг из deploy/nginx-pravomin.conf
+/srv/pravomin/test/current/bot        код тестового бота (обновляется preview.sh)
+/etc/pravomin/bot-test.env            токен @pleskovdev_test_bot, BOT_TEST_MODE=1, MINIAPP_URL теста (600, root)
+/etc/systemd/system/pravomin-bot-test.service
 ```
 
 `/etc/pravomin/bot.env`:
@@ -47,6 +50,8 @@ GH_REPO=maaZeleniy/pravomin
 - `deploy/pravomin-bot.service` — systemd-юнит боевого бота;
 - `deploy/nginx-pravomin.conf` — nginx-конфиг;
 - `tools/preview.sh` — тестовая сборка текущего `main` на тестовый контур;
+- постоянный тестовый бот `@pleskovdev_test_bot` (`pravomin-bot-test`) — безопасный режим
+  `BOT_TEST_MODE=1`, без записи в прод-таблицы; меню ведёт на `test.kodeks.svodvs.ru`;
 - `tools/release.sh prepare X.Y.Z "пункты"` — версия + CHANGELOG + коммит в `main` + тест;
 - `tools/release.sh ship X.Y.Z --approve` — выпуск ровно проверенного SHA в прод;
 - `tools/rollback.sh` — откат прода на уже выложенный релиз;

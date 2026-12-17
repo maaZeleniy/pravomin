@@ -336,6 +336,35 @@ restart_bot() {
   return 0
 }
 
+# Перезапустить постоянного тестового бота (если он установлен на сервере).
+restart_test_bot() {
+  local since out
+  if ! remote_retry "systemctl cat pravomin-bot-test.service >/dev/null 2>&1"; then
+    info "постоянный тестовый бот на сервере не установлен — пропускаю"
+    return 0
+  fi
+  info "перезапускаю тестового бота"
+  since="$(remote_retry "date '+%Y-%m-%d %H:%M:%S'")" || { soft_fail "не удалось узнать время на сервере"; return 1; }
+  sleep 1
+  remote "systemctl restart pravomin-bot-test" || { soft_fail "systemctl restart pravomin-bot-test не выполнен"; return 1; }
+  sleep 5
+  if ! remote_retry "systemctl is-active --quiet pravomin-bot-test"; then
+    soft_fail "тестовый бот не активен"
+    return 1
+  fi
+  if ! out="$(remote_retry "journalctl -u pravomin-bot-test --since '$since' --no-pager 2>&1")"; then
+    soft_fail "не удалось прочитать журнал тестового бота"
+    return 1
+  fi
+  if printf '%s\n' "$out" | grep -Eq "Traceback|dispatch error|loop error|Unauthorized|'http': 401|Network is unreachable"; then
+    soft_fail "в журнале тестового бота есть ошибки"
+    printf '%s\n' "$out" | grep -E "Traceback|dispatch error|loop error|Unauthorized|'http': 401|Network is unreachable" | tail -3 >&2
+    return 1
+  fi
+  ok "тестовый бот активен, ошибок запуска нет"
+  return 0
+}
+
 # Список релизов на сервере (новые сверху).
 server_releases() {
   remote_retry "ls -1 '$PROD_ROOT/releases' 2>/dev/null | sort -V -r" || return 1
