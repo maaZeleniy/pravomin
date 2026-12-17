@@ -3956,7 +3956,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
   var tg = (window.Telegram && window.Telegram.WebApp) || null;
   var app = document.getElementById('app');
   var DATA = null;
-  var APP_VERSION = '1.4.3';
+  var APP_VERSION = '1.5.0';
   /* Тестовая сборка: флаг window[__PRE + VIEW__] вставляет tools/build.sh --preview.
      Имя ключа собираем из двух кусков — чтобы сама строка флага не попадала
      в прод-артефакт (tools/check.sh требует её отсутствия в dist/index.html). */
@@ -3969,6 +3969,13 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     ? String((typeof PREVIEW_INFO==='object' && PREVIEW_INFO.version) || (APP_VERSION+'-dev'))
     : APP_VERSION;
   var CHANGELOG = [
+    {v:'1.5.0', d:'2026-12-17', items:[
+      'Прогресс в облаке подтверждается только после успешной записи',
+      'при сбое видно статус и кнопка «Повторить»',
+      'Бот объединяет прогресс из мини-аппа и не теряет свежие ответы',
+      'Личная статистика, команды и напоминания бота работают только в личном чате',
+      'Тексты новых отзывов остаются в приватной очереди и не публикуются в GitHub автоматически',
+      'Бот проверяет HTTPS-сертификаты Telegram и Supabase по системному хранилищу']},
     {v:'1.4.3', d:'2026-12-17', items:[
       'Мини-апп переехал на kodeks.svodvs.ru',
       'бот @pravovs_bot работает на собственном сервере и ведёт кнопки на новый адрес']},
@@ -4020,7 +4027,8 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
   var PLS_BASE = PREVIEW ? 'pravomin_preview_profile_v1' : 'pravomin_profile_v1';
   var SEEN_KEY = PREVIEW ? 'pravomin_preview_seen_version' : 'pravomin_seen_version';
   var SB={url:'https://mjrtstcljcjelgmdfdvq.supabase.co', key:'sb_publishable_ZyQS0TbynJHVliQEa62edw_ZzFcizfe'};
-  var SYNC={sid:'app', uid:null, lastSync:0, busy:false, timer:null};
+  var SYNC={sid:'app', uid:null, lastSync:0, busy:false, timer:null, rev:0, sentAt:0,
+            ready:false, dirty:false, writing:false, failed:false, localError:false, profileChosen:false};
   function statsKey(){ var u=syncUid(); return u? (LS_BASE+':'+u) : LS_BASE; }
   function profileKey(){ var u=syncUid(); return u? (PLS_BASE+':'+u) : PLS_BASE; }
   /* заметный баннер сверху — только когда сборка вставила флаг превью */
@@ -4040,14 +4048,14 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
   }
   function loadProfile(){
     var p=null; try{ p=JSON.parse(localStorage.getItem(profileKey())); }catch(e){ p=null; }
+    SYNC.profileChosen=!!p && ['auto','custom','anon'].indexOf(p.mode)>=0;
     if(!p || typeof p!=='object') p={mode:'auto', name:''};
     if(['auto','custom','anon'].indexOf(p.mode)<0) p.mode='auto';
     p.name=String(p.name||'').slice(0,32);
     return p;
   }
   var S = {screen:'home', cat:null, doc:null, mode:'', qs:[], i:0, sel:-1, right:0, wrong:[], catsOpen:false, stats:load(), profile:loadProfile()};
-  var SRV = {available:false};
-  function saveProfile(){ try{ localStorage.setItem(profileKey(), JSON.stringify(S.profile)); }catch(e){} }
+  function saveProfile(){ SYNC.profileChosen=true; try{ localStorage.setItem(profileKey(), JSON.stringify(S.profile)); }catch(e){} }
   function tgUser(){ try{ return (tg&&tg.initDataUnsafe&&tg.initDataUnsafe.user)||null; }catch(e){ return null; } }
   function displayName(){
     var p=S.profile||{};
@@ -4082,7 +4090,10 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     s.dayStreak=s.dayStreak||0; s.lastDay=s.lastDay||''; s.resetAt=s.resetAt||0;
     return s; }
   function blankStats(){ return {answered:0, right:0, perCat:{}, perQ:{}, rounds:[], dayStreak:0, lastDay:'', resetAt:0}; }
-  function save(){ try{ localStorage.setItem(statsKey(), JSON.stringify(S.stats)); }catch(e){} }
+  function save(){
+    try{ localStorage.setItem(statsKey(), JSON.stringify(S.stats)); SYNC.localError=false; }
+    catch(e){ SYNC.localError=true; }
+  }
   function haptic(kind){ try{ if(!tg||!tg.HapticFeedback) return;
     if(kind==='ok') tg.HapticFeedback.notificationOccurred('success');
     else if(kind==='err') tg.HapticFeedback.notificationOccurred('error');
@@ -4138,22 +4149,101 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
             lastDay:S.stats.lastDay||'', resetAt:S.stats.resetAt||0,
             rounds:(S.stats.rounds||[]).slice(-10), perQ:per};
   }
-  function syncPublish(){
-    if(PREVIEW) return; /* тестовая сборка: в Supabase ничего не пишем */
-    var uid=syncUid(); if(!uid) return;
-    var payload={p_uid:Number(uid), p_state:syncState(), p_name:displayName(),
+  // Записи последовательны. Ревизия принадлежит только этой вкладке;
+  // сериализованный state v1 и ключи localStorage не меняются.
+  async function syncRpc(method, payload){
+    var controller=typeof AbortController==='function' ? new AbortController() : null;
+    var timer;
+    try{
+      var request=fetch(SB.url+'/rest/v1/rpc/'+method,{method:'POST',
+        headers:sbHeaders(), body:JSON.stringify(payload), signal:controller?controller.signal:undefined})
+        .then(function(r){
+          if(!r.ok) throw new Error('HTTP '+r.status);
+          if(method==='state_get') return r.json();
+        });
+      return await Promise.race([request,new Promise(function(_,reject){
+        timer=setTimeout(function(){
+          if(controller) controller.abort();
+          reject(new Error('timeout'));
+        },12000);
+      })]);
+    }finally{ clearTimeout(timer); }
+  }
+  async function readState(uid){
+    var rows=await syncRpc('state_get',{p_uid:Number(uid)});
+    if(!Array.isArray(rows) || rows.length>1) throw new Error('state_get');
+    if(!rows.length || (rows[0] && rows[0].state===null)) return null;
+    var state=rows[0] && rows[0].state;
+    var ids=new Set();
+    if(!state || state.v!==1 || String(state.uid)!==String(uid) ||
+       !Array.isArray(state.perQ) || !Array.isArray(state.rounds) ||
+       !Number.isSafeInteger(state.resetAt||0) || (state.resetAt||0)<0 ||
+       !state.perQ.every(function(q){
+         if(!Array.isArray(q) || q.length<6 || typeof q[0]!=='string' || ids.has(q[0]) ||
+            Object.prototype.hasOwnProperty.call(Object.prototype,q[0])) return false;
+         ids.add(q[0]);
+         return q.slice(1,6).every(function(n){ return Number.isSafeInteger(n) && n>=0; });
+       }) ||
+       !state.rounds.every(function(r){ return r && typeof r==='object'; }))
+      throw new Error('state v1');
+    return state;
+  }
+  // JSONB может менять порядок ключей объекта, но не порядок элементов списка.
+  function sameSnapshot(a,b){
+    if(a===b) return true;
+    if(!a || !b || typeof a!=='object' || typeof b!=='object' || Array.isArray(a)!==Array.isArray(b)) return false;
+    var keys=Object.keys(a);
+    return keys.length===Object.keys(b).length && keys.every(function(k){
+      return Object.prototype.hasOwnProperty.call(b,k) && sameSnapshot(a[k],b[k]);
+    });
+  }
+  async function syncPublish(){
+    if(PREVIEW || !syncUid() || SYNC.writing || SYNC.busy || SYNC.timer || !SYNC.dirty) return;
+    if(!SYNC.ready){ if(!SYNC.failed) syncPull(); return; }
+    var rev=SYNC.rev, state=syncState();
+    state.ts=SYNC.sentAt=Math.max(state.ts,SYNC.sentAt+1);
+    var payload={p_uid:Number(state.uid), p_state:state, p_name:displayName(),
                  p_anon:(S.profile.mode==='anon'),
                  p_answered:S.stats.answered||0, p_correct:S.stats.right||0,
                  p_day_streak:S.stats.dayStreak||0, p_last_active:Date.now()};
+    SYNC.writing=true;
     try{
-      fetch(SB.url+'/rest/v1/rpc/state_upsert',{method:'POST',
-        headers:sbHeaders(), body:JSON.stringify(payload)}).catch(function(){});
-    }catch(e){}
+      await syncRpc('state_upsert',payload);
+      if(rev!==SYNC.rev) return;
+      var stored=await readState(state.uid);
+      if(rev!==SYNC.rev || state.uid!==syncUid()) return;
+      if(!sameSnapshot(stored,state)) throw new Error('snapshot');
+      SYNC.dirty=false;
+      SYNC.confirmed=state;
+      SYNC.lastSync=Date.now();
+    }catch(e){
+      if(rev===SYNC.rev) SYNC.failed=true;
+    }finally{
+      SYNC.writing=false;
+      updateSyncStatus();
+      if(rev!==SYNC.rev) syncPublish();
+    }
   }
-  function syncSchedule(){
-    if(PREVIEW) return;
-    if(SYNC.timer) clearTimeout(SYNC.timer);
-    SYNC.timer=setTimeout(syncPublish, 1200);
+  function syncSchedule(now){
+    if(PREVIEW || !syncUid()) return;
+    SYNC.rev++;
+    SYNC.dirty=true;
+    SYNC.confirmed=null;
+    SYNC.lastSync=0;
+    SYNC.failed=false;
+    clearTimeout(SYNC.timer);
+    SYNC.timer=null;
+    if(now) syncPublish();
+    else SYNC.timer=setTimeout(function(){ SYNC.timer=null; syncPublish(); },1200);
+    updateSyncStatus();
+  }
+  function retrySync(){
+    if(!SYNC.failed || SYNC.busy || SYNC.writing) return;
+    if(SYNC.localError) save();
+    SYNC.failed=false;
+    SYNC.ready=false; // перечитать и объединить перед повтором, не писать вслепую
+    updateSyncStatus();
+    syncPull();
   }
   function syncRecompute(){
     var ans=0, rgt=0, perCat={};
@@ -4173,19 +4263,31 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     if(myUid && remote.uid && String(remote.uid)!==String(myUid)) return false;
     var changed=false;
     var rRA=remote.resetAt||0, lRA=S.stats.resetAt||0;
-    if(rRA > lRA){
+    if(rRA < lRA) return false;
+    if(rRA > lRA && SYNC.fresh && SYNC.dirty && rRA<SYNC.openedAt){
+      // Сброс предшествует всей этой сессии, её ответы уже относятся к новой истории.
+      S.stats.resetAt=rRA;
+      changed=true;
+    }else if(rRA > lRA){
+      if(SYNC.dirty) throw new Error('conflicting reset');
       S.stats.perQ={}; S.stats.rounds=[]; S.stats.perCat={};
       S.stats.answered=0; S.stats.right=0; S.stats.dayStreak=0; S.stats.lastDay='';
       S.stats.resetAt=rRA;
       changed=true;
     }
     (remote.perQ||[]).forEach(function(item){
-      var qid=String(item[0]), a=item[1]|0, r=item[2]|0, w=item[3]|0, since=item[4]|0, last=item[5]|0;
+      var qid=item[0], a=item[1], r=item[2], w=item[3], since=item[4], last=item[5];
       var existing=S.stats.perQ[qid];
       var cur=pqNorm(existing) || {a:0,r:0,w:0,since:0,last:0};
       var curLast=cur.last||0;
-      if(!existing || last>curLast ||
-         (last===curLast && (cur.a!==a||cur.r!==r||cur.w!==w||cur.since!==since))){
+      if(existing && SYNC.fresh){
+        // На чистом устройстве до первого успешного чтения записей не было.
+        // Только здесь точно известно, что наши попытки не входят в старые итоги.
+        S.stats.perQ[qid]={a:a+cur.a, r:r+cur.r, w:w+cur.w,
+          since:cur.w?cur.since:since+cur.since, last:Math.max(last,curLast)};
+        changed=true;
+      }else if(!existing || (last>curLast && a>=cur.a) ||
+         (last===curLast && a>cur.a)){
         S.stats.perQ[qid]={a:a,r:r,w:w,since:since,last:last};
         changed=true;
       }
@@ -4194,33 +4296,62 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     if((remote.dayStreak||0) > (S.stats.dayStreak||0)){ S.stats.dayStreak=remote.dayStreak; changed=true; }
     if((remote.lastDay||'') > (S.stats.lastDay||'')){ S.stats.lastDay=remote.lastDay; changed=true; }
     var rounds=(S.stats.rounds||[]).slice();
-    var seen={}; rounds.forEach(function(x){ seen[(x.when||'')+'|'+x.right+'|'+x.total]=1; });
+    var seen={}; rounds.forEach(function(x){ seen[(x.ts||x.when||'')+'|'+x.right+'|'+x.total]=1; });
     (remote.rounds||[]).slice(-10).forEach(function(x){
-      var k=(x.when||'')+'|'+x.right+'|'+x.total;
+      var k=(x.ts||x.when||'')+'|'+x.right+'|'+x.total;
       if(!seen[k]){ seen[k]=1; rounds.push(x); changed=true; }
     });
+    rounds.sort(function(a,b){ return (a.ts||0)-(b.ts||0); });
     S.stats.rounds=rounds.slice(-10);
     if(changed) syncRecompute();
     return changed;
   }
-  function syncPull(){
-    if(PREVIEW) return;
-    var uid=syncUid(); if(!uid || SYNC.busy) return;
+  async function syncPull(){
+    var uid=syncUid();
+    if(PREVIEW || !uid || SYNC.busy || SYNC.writing) return;
     SYNC.busy=true;
-    fetch(SB.url+'/rest/v1/rpc/state_get',{method:'POST',headers:sbHeaders(),body:JSON.stringify({p_uid:Number(uid)})})
-      .then(function(r){ return r.json(); })
-      .then(function(rows){
-        var changed=false;
-        try{ if(Array.isArray(rows) && rows[0] && rows[0].state){ changed=!!syncMerge(rows[0].state); } }catch(e){}
-        SYNC.lastSync=Date.now();
-        if(changed){
-          save();
-          if(S.screen==='home') renderHome();
-          else if(S.screen==='result') renderResult();
-        } else if(S.screen==='home') renderHome();
-      })
-      .catch(function(){})
-      .then(function(){ SYNC.busy=false; });
+    var rev=SYNC.rev;
+    try{
+      var remote=await readState(uid);
+      if(syncUid()!==uid) return;
+      // Фоновый GET не подтверждает и не откатывает ещё не записанный раунд.
+      if(SYNC.ready && (SYNC.dirty || rev!==SYNC.rev)) return;
+      var changed=syncMerge(remote);
+      SYNC.fresh=false;
+      if(SYNC.lastSync && !sameSnapshot(SYNC.confirmed,remote)){
+        SYNC.lastSync=0;
+        SYNC.confirmed=null;
+        if(!changed){ SYNC.dirty=true; SYNC.failed=true; }
+      }
+      if(changed){
+        SYNC.lastSync=0;
+        save();
+        if(S.screen==='home') renderHome();
+        else if(S.screen==='result') renderResult();
+      }
+      if(!SYNC.ready){
+        // На другом устройстве нет локальной настройки имени. Не раскрывать
+        // имя из Telegram поверх потенциально анонимного профиля.
+        if(remote && !SYNC.profileChosen) S.profile.mode='anon';
+        var local=syncState();
+        var hasLocal=local.perQ.length || local.rounds.length || local.resetAt;
+        if(!SYNC.dirty && hasLocal && (!remote ||
+           !sameSnapshot(local.perQ,remote.perQ) || !sameSnapshot(local.rounds,remote.rounds) ||
+           local.resetAt!==(remote.resetAt||0))){
+          // Перезапуск после офлайна: предложить повтор, не отправлять прогресс без запроса.
+          SYNC.dirty=true;
+          SYNC.failed=true;
+        }
+        if(!SYNC.dirty) SYNC.failed=false;
+        SYNC.ready=true;
+      }
+    }catch(e){
+      if(!SYNC.ready) SYNC.failed=true;
+    }finally{
+      SYNC.busy=false;
+      if(!SYNC.failed) syncPublish();
+      updateSyncStatus();
+    }
   }
   function boardPull(){
     if(PREVIEW) return;
@@ -4252,17 +4383,34 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
       .catch(function(){});
   }
   function syncStatusText(){
+    if(SYNC.lastSync){
+      var d=new Date(SYNC.lastSync);
+      return '☁️ сохранено в облаке в '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+
+        (SYNC.localError?' · нет копии на устройстве':'');
+    }
+    if(SYNC.localError) return 'Не удалось сохранить на устройстве. Пока не закрывай приложение.';
     if(PREVIEW) return '📴 тестовая сборка: прогресс хранится только на этом устройстве';
-    if(!SYNC.lastSync) return '☁️ синхронизация…';
-    var d=new Date(SYNC.lastSync);
-    return '☁️ сохранено в облаке в '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+    if(!syncUid()) return 'Прогресс хранится только на этом устройстве';
+    if(SYNC.failed) return SYNC.dirty?'Прогресс на устройстве. Запись в облако не подтверждена.':'Не удалось загрузить прогресс из облака.';
+    if(SYNC.dirty) return 'Сохраняем прогресс…';
+    return SYNC.ready?'Облако подключено':'Загружаем прогресс…';
+  }
+  function syncStatusHtml(){
+    return '<div class="foot"><span id="sync-status" role="status">'+esc(syncStatusText())+'</span> '+
+      '<button class="back" id="sync-retry" onclick="PV.retrySync()"'+(SYNC.failed?'':' hidden')+'>Повторить</button></div>';
+  }
+  function updateSyncStatus(){
+    var status=document.getElementById('sync-status');
+    if(!status) return;
+    if(status.textContent!==syncStatusText()) status.textContent=syncStatusText();
+    document.getElementById('sync-retry').hidden=!SYNC.failed;
   }
   function syncBoot(){
     if(PREVIEW) return; /* локальный режим: без синхронизации, рейтинга и таймеров */
     SYNC.uid=syncUid();
     if(!SYNC.uid) return;
-    S.stats.lastActive=Date.now();
-    syncPublish();
+    SYNC.openedAt=Date.now();
+    SYNC.fresh=!(S.stats.answered || S.stats.rounds.length || S.stats.resetAt || Object.keys(S.stats.perQ).length);
     syncPull();
     boardPull();
     setInterval(syncPull, 30000);
@@ -4336,18 +4484,6 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     }catch(e){}
     applyTheme();
     try{ tg.onEvent('themeChanged', applyTheme); }catch(e){}
-    // прогресс в облаке Telegram Serverless (если доступен); в тестовой сборке не трогаем
-    try{
-      if(!PREVIEW && tg.Serverless && typeof tg.Serverless.call === 'function'){
-        tg.Serverless.call('getStats', {}, function(err, res){
-          if(err || !res) return;
-          SRV.available = true;
-          S.stats = {answered: res.answered||0, right: res.right||0, perCat: res.perCat||{}, perQ:{}};
-          save();
-          if(S.screen==='home') renderHome();
-        });
-      }
-    }catch(e){}
   }
   /* ---------- screens ---------- */
   function render(){
@@ -4431,7 +4567,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
          '<div class="grow"><div class="name">Повторить ошибки</div>'+
          '<div class="meta">'+prAll+' '+plural(prAll,'вопрос','вопроса','вопросов')+' · закрываются двумя верными подряд</div></div><div class="arrow">›</div></div></div>';
     }
-    h+='<div class="foot">'+syncStatusText()+'</div>';
+    h+=syncStatusHtml();
     h+='<div class="foot">Банк: '+total+' вопросов. Нормы — по действующим редакциям документов; перед применением сверяйся с официальным текстом.</div>';
     h+='<div class="fb-wrap" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">'+
        '<a class="fb-link" href="#" onclick="PV.feedback(\'question\');return false">✉️ Обратная связь</a>'+
@@ -4470,12 +4606,12 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     return h;
   }
   function profile(){ S.screen='profile'; render(); }
-  function profSet(mode){ S.profile.mode=mode; saveProfile(); syncPublish(); boardPull(); render(); }
+  function profSet(mode){ S.profile.mode=mode; saveProfile(); syncSchedule(true); boardPull(); render(); }
   function profSave(){
     var el=document.getElementById('pname');
     var v=el? String(el.value||'').trim().slice(0,32) : '';
     if(!v) return;
-    S.profile.mode='custom'; S.profile.name=v; saveProfile(); syncPublish(); render();
+    S.profile.mode='custom'; S.profile.name=v; saveProfile(); syncSchedule(true); render();
   }
   function support(){
     var url='https://t.me/pravovs_bot?start=support';
@@ -4615,7 +4751,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     S.stats.rounds.push({right:right,total:total,title:S.roundTitle||'',when:when,ts:Date.now()});
     S.stats.rounds=S.stats.rounds.slice(-10);
     save();
-    syncSchedule();
+    syncSchedule(true);
   }
   function pickQuiz(catId, docId, mode, level){
     var cat = catId ? catById(catId) : null;
@@ -4779,6 +4915,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
           :'<div class="meta" style="margin-top:8px;color:var(--green)">✅ Ошибок не осталось — всё разобрано!</div>')+
        (resolved?'<div class="meta" style="margin-top:4px">♻️ Разобрано вопросов: '+resolved+'</div>':'')+
        '</div>';
+    h+=syncStatusHtml();
     if(S.wrong.length){
       h+='<div class="card"><div class="name" style="margin-bottom:6px">Ошибки: '+S.wrong.length+'</div>';
       S.wrong.forEach(function(q){
@@ -4794,19 +4931,12 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
     app.innerHTML=h; window.scrollTo(0,0);
   }
 
-  function sendAnswer(q, ok){
-    try{
-      if(!SRV.available) return;
-      tg.Serverless.call('saveAnswer', {qid:q.id, ok:!!ok}, function(){});
-    }catch(e){}
-  }
   function answer(idx){
     var q=S.qs[S.i]; if(S.sel>=0) return;
     S.sel=idx;
     var ok=idx===q.answer;
     var wasProblem=isProblem(S.stats.perQ[q.id]);
     bumpStat(q, ok);
-    sendAnswer(q, ok);
     S.answerNote='';
     if(ok){
       S.right++; haptic('ok');
@@ -4858,7 +4988,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
   function openCat(id){ S.cat=id; S.screen='cat'; render(); }
   function resetStats(){
     S.stats=blankStats(); S.stats.resetAt=Date.now();
-    save(); syncSchedule(); render();
+    save(); syncSchedule(true); render();
   }
   function problemsGlobal(){ startQuiz(null, null, 'problems'); }
   function problemsHere(catId, docId){ startQuiz(catId||null, docId||null, 'problems'); }
@@ -4866,7 +4996,7 @@ window.__QUESTIONS__ = {"version": 1, "generated": "2026-12-17", "total": 536, "
 
   window.PV={home:home, openCat:openCat, openDoc:openDoc, startDoc:startDoc, openLink:openLink,
              start:startQuiz, answer:answer, next:next,
-             retryWrong:retryWrong, exam:exam, resetStats:resetStats, toggleCats:toggleCats,
+             retryWrong:retryWrong, exam:exam, resetStats:resetStats, retrySync:retrySync, toggleCats:toggleCats,
              problems:problemsGlobal, problemsHere:problemsHere, again:again,
              profile:profile, profSet:profSet, profSave:profSave,
              feedback:feedback, fbSet:fbSet, fbSend:fbSend, support:support, fbBack:fbBack,
