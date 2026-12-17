@@ -33,6 +33,7 @@ bash tools/build.sh --preview >/dev/null
 STAGE="$(mktemp -d)"
 add_cleanup_path "$STAGE"
 cp dist/preview/index.html "$STAGE/index.html"
+cp -a dist/bot "$STAGE/bot"
 printf 'User-agent: *\nDisallow: /\n' > "$STAGE/robots.txt"
 python3 - "$VER" "$SHA" "$SHORT" > "$STAGE/meta.json" <<'PY'
 import datetime, json, sys
@@ -72,6 +73,10 @@ while time.time() - t0 < max_wait:
 print("✗ тест не подтвердился за %ds: %s" % (max_wait, last))
 sys.exit(1)
 PY
+
+if ! restart_test_bot; then
+  echo "⚠ тестовый бот не подтвердился — сайт обновлён, но бота проверь/почини отдельно" >&2
+fi
 
 echo
 ok "ТЕСТОВАЯ СБОРКА: $TEST_URL"
