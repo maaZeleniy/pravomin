@@ -40,7 +40,6 @@ soft_fail() { echo "✗ $*" >&2; return 1; }
 info() { echo "▸ $*"; }
 ok()   { echo "✓ $*"; }
 
-DEPLOY_LOCK=""
 CLEANUP_PATHS=()
 
 cleanup_deploy() {
@@ -48,9 +47,6 @@ cleanup_deploy() {
   for p in "${CLEANUP_PATHS[@]}"; do
     [ -n "$p" ] && rm -rf "$p" 2>/dev/null || true
   done
-  if [ -n "$DEPLOY_LOCK" ]; then
-    rmdir "$DEPLOY_LOCK" 2>/dev/null || true
-  fi
 }
 
 install_cleanup_trap() {
@@ -71,11 +67,8 @@ repo_slug() {
 # Не давать двум публикациям идти одновременно.
 take_deploy_lock() {
   local lock="${TMPDIR:-/tmp}/pravomin-deploy.lock"
-  if ! mkdir "$lock" 2>/dev/null; then
-    die "уже идёт другая публикация ($lock) — дождись её завершения"
-  fi
-  DEPLOY_LOCK="$lock"
-  install_cleanup_trap
+  exec 9>"$lock" || die "не удалось открыть lock-файл $lock"
+  flock -n 9 || die "уже идёт другая публикация ($lock) — дождись её завершения"
 }
 
 # Проверить, что локальный main — ровно опубликованный origin/main.
