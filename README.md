@@ -9,8 +9,8 @@ Telegram-бот **[@pravovs_bot](https://t.me/pravovs_bot)** + мини-апп: 
 У каждого документа — краткая выжимка, основные моменты и ссылка на исходный текст.
 Вопросы трёх уровней: обычные, со звёздочкой (нюансы) и «ультра» (точные сроки, пункты, размеры).
 
-- Мини-апп: https://maazeleniy.github.io/pravomin/ (GitHub Pages)
-- Тестовая сборка: https://maazeleniy.github.io/pravomin/preview/ (для проверки до релиза)
+- Мини-апп: https://kodeks.svodvs.ru/
+- Тестовая сборка: https://test.kodeks.svodvs.ru/ (для проверки до релиза)
 
 ## Категории и документы
 
@@ -30,19 +30,20 @@ Telegram-бот **[@pravovs_bot](https://t.me/pravovs_bot)** + мини-апп: 
 ```
 main (исходники, разработка)
  │
- ├─ tools/preview.sh ──► release/preview/ ──► …/pravomin/preview/   (тестовая сборка)
+ ├─ tools/preview.sh ──► /srv/pravomin/test/current ──► https://test.kodeks.svodvs.ru/
  │
- └─ tools/release.sh ──► release/ (index.html + bot/*) ──► GitHub Pages
-                                                      └──► GitHub Actions (бот)
+ ├─ tools/release.sh prepare X.Y.Z "пункты" ──► коммит в main + тестовая сборка
+ └─ tools/release.sh ship X.Y.Z --approve ──► release + тег vX.Y.Z
+                                            └──► https://kodeks.svodvs.ru/ + бот на VPS
 ```
 
 - **`main`** — единственный источник кода: `app/`, `bot/bot_gh.py`, `data/raw/`, `tools/`, `tests/`.
   Пуш в `main` **ничего не публикует**.
-- **`release`** — только собранные артефакты. Из неё GitHub Pages отдаёт мини-апп,
-  а бот в GitHub Actions запускается с `checkout ref: release`.
-  В `release` попадает только то, что выпущено скриптами `tools/release.sh` / `tools/preview.sh`.
-- **Теги `vX.Y.Z`** ставятся на коммиты `release` — по ним видно, что именно в проде,
-  и делается откат.
+- **`release`** — только собранные артефакты, обновляются скриптами `tools/release.sh`.
+- **Теги `vX.Y.Z`** ставятся на коммиты `release` — это история выпусков; на VPS каталог
+  `/srv/pravomin/prod/releases/vX.Y.Z/` и симлинк `current`.
+- **Боевой бот** работает на VPS под systemd (`pravomin-bot`), код и банк — из активного релиза.
+  GitHub Actions `bot.yml` после переноса отключён.
 
 ## Структура
 
@@ -52,21 +53,21 @@ app/
   telegram-web-app.js     SDK Telegram (встраивается в сборку)
 data/raw/*.json           исходные банки вопросов по категориям
 bot/
-  bot_gh.py               бот для GitHub Actions (единственная версия кода)
+  bot_gh.py               бот (единственная версия кода; long polling на VPS)
   miniapp.json            URL мини-аппа для кнопки в боте
   sync.json               публичная конфигурация Supabase (url + publishable key)
 tools/
   build_data.py           сборка банка: data/raw → app/questions.json → app/standalone.html
   build.sh                сборка dist/ (артефакты для release; --preview — тестовая сборка)
   check.sh                полный гейт: сборка + данные + тесты + артефакты + гигиена
-  preview.sh              публикация тестовой сборки на …/preview/
-  release.sh              релиз в прод (гейт → публикация → проверка → канарейка бота)
-  rollback.sh             откат прода на предыдущий релиз
+  preview.sh              тестовая сборка текущего main на test.kodeks.svodvs.ru
+  release.sh              prepare (версия+changelog+тест) / ship (прод по --approve)
+  rollback.sh             откат прода на уже выложенный релиз на VPS
   status.sh               что накопилось к релизу и что сейчас в проде
   serve.py                локальный сервер мини-аппа (127.0.0.1:8787)
 tests/                    автотесты: валидатор банка, юнит/реплей бота, jsdom-смоук мини-аппа
 .github/workflows/
-  bot.yml                 прод-бот (код из release)
+  bot.yml                 старый прод-бот в Actions (отключён после переезда на VPS)
   bot-staging.yml         тестовый бот для проверки кода до релиза (по желанию)
   verify.yml              CI: гейт на каждый пуш в main
 docs/RELEASE.md           подробно про процесс релиза, превью, откат
@@ -92,20 +93,23 @@ bash tools/check.sh             # всё сразу, как в CI
 
 ```bash
 tools/status.sh                 # что накопилось
-tools/preview.sh                # опубликовать тестовую сборку и проверить глазами
-tools/release.sh 1.3.0 "что изменилось; второй пункт; третий"
+tools/preview.sh                # тестовая сборка текущего main
+tools/release.sh prepare 1.5.0 "что изменилось; второй пункт; третий"
+# владелец проверил тест и сказал «да»
+tools/release.sh ship 1.5.0 --approve
 ```
 
-`release.sh` сам: поднимет версию и changelog, прогонит гейт, соберёт артефакты, опубликует
-в `release`, проверит живой сайт, перезапустит бота и убедится, что он стартовал.
-Если что-то не так — **автоматически откатит** прод на предыдущий релиз.
+`prepare` поднимает версию и changelog, коммитит в `main` и публикует точную сборку этого SHA
+на тестовый контур. `ship` откажется работать, если тест не совпадает с текущим `main` или нет
+`--approve`; после гейта соберёт артефакты, поставит тег, выложит прод, перезапустит бота
+и проверит сайт. При сбое — **автоматически откатит** прод на предыдущий релиз.
 
 Подробно: [docs/RELEASE.md](docs/RELEASE.md). Быстрый ручной откат: `tools/rollback.sh`.
 
 ## Бот
 
-- Прод-бот живёт в GitHub Actions: `timeout 21000` (~5ч50м) с самопродлением, дневной cron как страховка.
-  В каждом запуске сначала smoke-проверка (90 секунд), потом длинный прогон.
+- Прод-бот живёт на VPS: systemd-юнит `pravomin-bot`, long polling, файлы из активного релиза.
+  Секреты — `/etc/pravomin/bot.env` (600, root), в git не попадают.
 - Состояние и прогресс — в Supabase (проект `mjrtstcljcjelgmdfdvq`), «публичная» конфигурация в
   `bot/sync.json`; сервисный ключ — секрет `SUPABASE_SECRET` репозитория.
 - Секреты репозитория: `TELEGRAM_TOKEN`, `SUPABASE_SECRET`, опционально `TELEGRAM_TOKEN_STAGING`
@@ -120,13 +124,13 @@ tools/release.sh 1.3.0 "что изменилось; второй пункт; т
 - Бот: читает прогресс из Supabase; ответы, данные прямо в боте, пока не сливаются с приложением
   (известное ограничение, см. [docs/RETRO-2026-12-07.md](docs/RETRO-2026-12-07.md)).
 - Рейтинг и счётчики участников/онлайн — Supabase.
-- Тестовая сборка (`/preview/`) прогресс никуда не отправляет и хранит его отдельно.
+- Тестовая сборка (`test.kodeks.svodvs.ru`) прогресс никуда не отправляет и хранит его отдельно.
 
 ## Ограничения
 
 - Нормы приведены по действующим редакциям документов на момент сборки; перед применением
   на службе сверяйтесь с официальным текстом.
-- Мини-апп работает без бота (GitHub Pages), бот — резервный интерфейс с тем же банком вопросов.
+- Мини-апп работает без бота (статика на VPS), бот — резервный интерфейс с тем же банком вопросов.
 
 ## Локальные каталоги на этой машине
 

@@ -1,66 +1,75 @@
 #!/usr/bin/env bash
-# Опубликовать ТЕСТОВУЮ сборку текущего main на:
-#     https://maazeleniy.github.io/pravomin/preview/
+# Опубликовать ТЕСТОВУЮ сборку текущего main на https://test.kodeks.svodvs.ru/
 #
-# Это безопасно: прод-файл index.html в release-ветке не трогается, прогресс
-# в тестовой сборке хранится отдельно, в Supabase тестовая сборка не пишет.
-# Превью можно показывать людям для проверки до релиза.
+# Только чистый main. Полный гейт обязателен. Коммит фиксируется в meta.json:
+# по нему tools/release.sh проверяет, что в прод уходит именно проверенный SHA.
+# Прод не затрагивается, запись в Supabase в тестовой сборке выключена.
 #
-# Использование: tools/preview.sh [--no-check]
-#   --no-check  не гонять полный гейт (быстрая итерация по вёрстке)
+# Использование: tools/preview.sh
 set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
-NOCHECK=0
-[ "${1:-}" = "--no-check" ] && NOCHECK=1
+[ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || die "тестовая сборка делается только с ветки main"
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  die "в рабочей копии есть незакоммиченные изменения — сначала закоммить их"
+fi
 
 VER="$(tr -d '[:space:]' < VERSION)"
-SHA="$(git rev-parse --short HEAD)"
-DIRTY=""
-git diff --quiet || DIRTY=", есть незакоммиченные правки"
+SHA="$(git rev-parse HEAD)"
+SHORT="$(git rev-parse --short HEAD)"
 
-if [ "$NOCHECK" = "0" ]; then
-  info "гейт перед превью"
-  bash tools/check.sh || die "гейт не пройден — превью не публикую"
-fi
+info "гейт перед тестовой сборкой"
+bash tools/check.sh || die "гейт не пройден — тест не публикую"
 
-info "собираю превью v$VER (main@$SHA$DIRTY)"
-bash tools/build.sh --preview
+info "собираю тестовую сборку v$VER ($SHORT)"
+bash tools/build.sh --preview >/dev/null
 [ -s dist/preview/index.html ] || die "превью-сборка не создана"
 
-release_sync
-mkdir -p "$REL_WT/preview"
-cp dist/preview/index.html "$REL_WT/preview/index.html"
-printf '{"version":"%s","sha":"%s","built":"%s","dirty":%s}\n' \
-  "$VER" "$SHA" "$(date '+%F %T')" "$([ -z "$DIRTY" ] && echo false || echo true)" \
-  > "$REL_WT/preview/meta.json"
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+cp dist/preview/index.html "$STAGE/index.html"
+printf 'User-agent: *\nDisallow: /\n' > "$STAGE/robots.txt"
+python3 - "$VER" "$SHA" "$SHORT" > "$STAGE/meta.json" <<'PY'
+import datetime, json, sys
+ver, sha, short = sys.argv[1], sys.argv[2], sys.argv[3]
+print(json.dumps({
+    "version": ver,
+    "sha": sha,
+    "short": short,
+    "built": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "dirty": False,
+}, ensure_ascii=False))
+PY
 
-if ( cd "$REL_WT" && git add preview && git commit -qm "preview v$VER main@$SHA $(date '+%F %T')" ); then
-  git -C "$REL_WT" push -q origin release || die "не удалось запушить превью"
-else
-  info "превью не изменилось — пуш не нужен"
-fi
+deploy_test "$STAGE" "$SHA" "$VER"
 
-pages_wait 360 || die "Pages не собрался"
-# живая проверка с повторами: CDN иногда рвёт соединение после свежего деплоя
-LIVE_OK=0
-for attempt in 1 2 3 4 5; do
-  if python3 -c '
-import sys, time, urllib.request
-url = sys.argv[1] + "?_=" + str(int(time.time() * 1000))
-try:
-    body = urllib.request.urlopen(urllib.request.Request(
-        url, headers={"Cache-Control": "no-cache"}), timeout=30).read().decode("utf-8", "replace")
-except Exception as e:
-    print("не открывается: %s" % e); sys.exit(1)
-if "__PREVIEW__" not in body:
-    print("на живом URL нет флага превью"); sys.exit(1)
-print("превью живое, %d байт" % len(body))
-' "$PREVIEW_URL"; then LIVE_OK=1; break; fi
-  [ "$attempt" -lt 5 ] && { info "превью пока не отвечает, повтор через 10s…"; sleep 10; }
-done
-[ "$LIVE_OK" = "1" ] || die "превью-URL не подтвердился"
+info "проверяю тестовый контур"
+python3 - "$TEST_URL" "$SHA" "$VER" <<'PY' || die "тестовый контур не подтвердился"
+import json, sys, time, urllib.request
+base, sha, ver = sys.argv[1], sys.argv[2], sys.argv[3]
+max_wait = 60
+t0 = time.time()
+last = "нет ответа"
+while time.time() - t0 < max_wait:
+    try:
+        meta = json.loads(urllib.request.urlopen(
+            base + "meta.json?_=" + str(int(time.time() * 1000)), timeout=15).read())
+        html = urllib.request.urlopen(
+            base + "?_=" + str(int(time.time() * 1000)), timeout=30).read().decode("utf-8", "replace")
+        last = "meta.sha=%s" % meta.get("sha")
+        if meta.get("sha") == sha and meta.get("version") == ver and "__PREVIEW__" in html:
+            print("✓ тест отдаёт v%s, sha %s, флаг превью на месте" % (ver, sha[:7]))
+            sys.exit(0)
+        last = "sha=%s version=%s preview=%s" % (meta.get("sha"), meta.get("version"), "__PREVIEW__" in html)
+    except Exception as e:
+        last = str(e)
+    time.sleep(2)
+print("✗ тест не подтвердился за %ds: %s" % (max_wait, last))
+sys.exit(1)
+PY
 
-ok "ТЕСТОВАЯ СБОРКА: $PREVIEW_URL"
+echo
+ok "ТЕСТОВАЯ СБОРКА: $TEST_URL"
+echo "   версия: v$VER, SHA: $SHA"
 echo "   проверь в браузере/Telegram: категории, раунд, ответы, «Что нового», рейтинг."
 echo "   прогресс тестовой сборки не смешивается с настоящим и не пишет в Supabase."

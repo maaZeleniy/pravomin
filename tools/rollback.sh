@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Откат прода на предыдущее выпущенное состояние (release-ветка).
+# Откат прода на уже выложенный релиз на VPS.
 # Использование:
-#   tools/rollback.sh            # на предыдущий коммит release-ветки (спросит подтверждение)
+#   tools/rollback.sh            # на предыдущий релиз (спросит подтверждение)
 #   tools/rollback.sh -y         # без вопроса
-#   tools/rollback.sh -y v1.2.3  # на конкретный тег release-ветки
+#   tools/rollback.sh -y v1.4.2  # на конкретную версию
 #
-# После отката: Pages пересобирается из release, бот перезапускается на откаченном коде.
+# Переключает сайт и каталог бота на сервере, перезапускает systemd-бота.
+# Ветку main не меняет: после исправления выпускается новая версия.
 set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
@@ -18,29 +19,31 @@ for a in "$@"; do
   esac
 done
 
-release_sync
-CUR_VER="$(git -C "$REL_WT" show HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || echo '?')"
-CUR_SHA="$(git -C "$REL_WT" rev-parse --short HEAD)"
+CURRENT="$(server_current_release)"
+[ -n "$CURRENT" ] || die "не удалось определить текущий релиз на сервере"
 
 if [ -z "$REF" ]; then
-  REF="$(git -C "$REL_WT" rev-parse 'HEAD~1' 2>/dev/null || true)"
-  [ -n "$REF" ] || die "в release-ветке только один коммит — укажи тег: tools/rollback.sh -y v1.2.3"
+  REF="$(server_releases | awk -v cur="$CURRENT" 'found{print; exit} $0==cur{found=1}')"
+  [ -n "$REF" ] || die "на сервере нет предыдущего релиза — укажи версию: tools/rollback.sh -y v1.4.2"
 fi
+case "$REF" in
+  v*) DIR="$REF" ;;
+  *)  DIR="v$REF" ;;
+esac
 
-TARGET_VER="$(git -C "$REL_WT" show "$REF:VERSION" 2>/dev/null | tr -d '[:space:]' || echo '?')"
-TARGET_SHA="$(git -C "$REL_WT" rev-parse --short "$REF" 2>/dev/null || echo '')"
-[ -n "$TARGET_SHA" ] || die "не нашёл ref: $REF (доступные теги: $(release_tags | tr '\n' ' '))"
+remote "test -d '$PROD_ROOT/releases/$DIR'" || die "на сервере нет релиза $DIR"
 
-echo "сейчас в проде: v$CUR_VER ($CUR_SHA)"
-echo "откатываю на:   v$TARGET_VER ($TARGET_SHA)  [$REF]"
+CUR_VER="$(remote "cat '$PROD_ROOT/current/VERSION' 2>/dev/null" || echo '?')"
+TARGET_VER="$(remote "cat '$PROD_ROOT/releases/$DIR/VERSION' 2>/dev/null" || echo '?')"
+
+echo "сейчас в проде: v$CUR_VER ($CURRENT)"
+echo "откатываю на:   v$TARGET_VER ($DIR)"
 if [ "$YES" != "1" ]; then
   read -r -p "Продолжить? [y/N] " ans
   [ "$ans" = "y" ] || [ "$ans" = "Y" ] || { echo "отменено"; exit 0; }
 fi
 
-rollback_to "$REF"
-echo
+rollback_server "$DIR"
 ok "ПРОД ОТКАЧЕН на v$TARGET_VER"
-echo "   мини-апп: $PAGES_URL"
-echo "   бот:      перезапущен на старом коде"
-echo "   когда ошибка исправлена — выпускай НОВУЮ версию: tools/release.sh"
+echo "   сайт: $PROD_URL"
+echo "   бот:  перезапущен на файлах откаченного релиза"
