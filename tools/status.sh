@@ -18,13 +18,14 @@ else
   echo "рабочая копия: чисто"
 fi
 
-release_sync
-REL_VER="$(git -C "$REL_WT" show HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || echo '?')"
-REL_SHA="$(git -C "$REL_WT" rev-parse --short HEAD)"
+git fetch -q origin release 2>/dev/null || true
+REL_REF="origin/release"
+REL_VER="$(git show "$REL_REF:VERSION" 2>/dev/null | tr -d '[:space:]' || echo '?')"
+REL_SHA="$(git rev-parse --short "$REL_REF" 2>/dev/null || echo '?')"
 echo "в release:    v$REL_VER ($REL_SHA)"
 
 # с какого коммита main собран текущий релиз
-BASE_SHA="$(git -C "$REL_WT" log -1 --format=%B | grep -oE 'main@[0-9a-f]+' | head -1 | cut -d@ -f2 || true)"
+BASE_SHA="$(git log -1 --format=%B "$REL_REF" 2>/dev/null | grep -oE 'main@[0-9a-f]+' | head -1 | cut -d@ -f2 || true)"
 echo
 if [ -n "$BASE_SHA" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
   N="$(git rev-list --count "${BASE_SHA}..HEAD" 2>/dev/null || echo 0)"
@@ -50,7 +51,7 @@ server_releases | head -8 | while read -r r; do
   [ -n "$r" ] || continue
   mark=" "
   if [ "$r" = "$CURRENT_SERVER" ]; then mark="*"; fi
-  v="$(remote "cat '$PROD_ROOT/releases/$r/VERSION' 2>/dev/null" || echo '?')"
+  v="$(remote_retry "cat '$PROD_ROOT/releases/$r/VERSION' 2>/dev/null" || echo '?')"
   echo "  $mark $r  (VERSION: $v)"
 done
 
@@ -86,9 +87,9 @@ fi
 
 echo
 echo "──── бот на VPS ────"
-remote "systemctl is-active pravomin-bot 2>/dev/null | sed 's/^/  systemd: /'" || echo "  systemd: не установлен/не активен"
-remote "systemctl show pravomin-bot -p ActiveEnterTimestamp --value 2>/dev/null | sed 's/^/  запущен: /'" || true
-remote "cat '$BOT_ROOT/current/VERSION' 2>/dev/null | sed 's/^/  VERSION: /'" || true
+remote_retry "systemctl is-active pravomin-bot 2>/dev/null | sed 's/^/  systemd: /'" || echo "  systemd: не установлен/не активен"
+remote_retry "systemctl show pravomin-bot -p ActiveEnterTimestamp --value 2>/dev/null | sed 's/^/  запущен: /'" || true
+remote_retry "cat '$BOT_ROOT/current/VERSION' 2>/dev/null | sed 's/^/  VERSION: /'" || true
 
 echo
 echo "Дальше:  tools/preview.sh  — опубликовать тестовую сборку текущего main"

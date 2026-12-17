@@ -66,9 +66,13 @@ repo_slug() {
 
 # Не давать двум публикациям идти одновременно.
 take_deploy_lock() {
+  if [ "${PRAVOMIN_LOCK_HELD:-0}" = "1" ]; then
+    return 0
+  fi
   local lock="${TMPDIR:-/tmp}/pravomin-deploy.lock"
   exec 9>"$lock" || die "не удалось открыть lock-файл $lock"
   flock -n 9 || die "уже идёт другая публикация ($lock) — дождись её завершения"
+  export PRAVOMIN_LOCK_HELD=1
 }
 
 # Проверить, что локальный main — ровно опубликованный origin/main.
@@ -84,14 +88,16 @@ require_published_main() {
   return 0
 }
 
-remote_once() {
+remote() {
   ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$@"
 }
 
-remote() {
+# Повтор только для чтения и заведомо идемпотентных операций.
+# Действия с неизвестным результатом (перезапуск, финальный mv) не повторяем.
+remote_retry() {
   local attempt=1 rc
   while [ "$attempt" -le 3 ]; do
-    if remote_once "$@"; then
+    if remote "$@"; then
       return 0
     else
       rc=$?
@@ -138,26 +144,27 @@ remote_put_tree() {
     return 1
   fi
   tmp="${dest}.incoming.$$"
-  if ! remote "set -e; test ! -e '$dest'; mkdir -p '$tmp'"; then
+  if ! remote_retry "set -e; test ! -e '$dest'; mkdir -p '$tmp'"; then
     soft_fail "не удалось подготовить каталог на сервере: $dest"
     return 1
   fi
   tarfile="$(mktemp)"
+  add_cleanup_path "$tarfile"
   if ! tar -C "$src" -cf "$tarfile" .; then
     rm -f "$tarfile"
-    remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    remote_retry "rm -rf '$tmp'" >/dev/null 2>&1 || true
     soft_fail "не удалось собрать архив $src"
     return 1
   fi
   if ! remote_tar "$tarfile" "set -e; tar -xf - -C '$tmp'"; then
     rm -f "$tarfile"
-    remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    remote_retry "rm -rf '$tmp'" >/dev/null 2>&1 || true
     soft_fail "не удалось выгрузить $src"
     return 1
   fi
   rm -f "$tarfile"
   if ! remote "set -e; chmod -R a+rX '$tmp'; mv -T '$tmp' '$dest'"; then
-    remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    remote_retry "rm -rf '$tmp'" >/dev/null 2>&1 || true
     soft_fail "не удалось атомарно включить $dest"
     return 1
   fi
@@ -175,7 +182,7 @@ remote_switch_link() {
     /srv/pravomin/*) ;;
     *) soft_fail "отказ: цель симлинка вне /srv/pravomin/: $target"; return 1 ;;
   esac
-  if ! remote "set -e; ln -sfn '$target' '$link.next'; mv -Tf '$link.next' '$link'"; then
+  if ! remote_retry "set -e; ln -sfn '$target' '$link.next'; mv -Tf '$link.next' '$link'"; then
     soft_fail "не удалось переключить симлинк $link"
     return 1
   fi
@@ -282,7 +289,7 @@ deploy_prod() {
   local stage="$1" ver="$2" dest
   dest="$PROD_ROOT/releases/v$ver"
   info "выкладываю релиз v$ver → $dest"
-  remote "mkdir -p '$BOT_ROOT'" || return 1
+  remote_retry "mkdir -p '$BOT_ROOT'" || return 1
   remote_put_tree "$stage" "$dest" || return 1
   remote_switch_link "$dest" "$PROD_ROOT/current" || return 1
   remote_switch_link "$dest/bot" "$BOT_ROOT/current" || return 1
@@ -297,14 +304,14 @@ bot_verify() {
   t0="$(date +%s)"
   info "проверяю боевого бота (systemd)"
   while :; do
-    if remote "systemctl is-active --quiet pravomin-bot"; then
-      if ! out="$(remote "journalctl -u pravomin-bot --since '$since' --no-pager 2>&1")"; then
+    if remote_retry "systemctl is-active --quiet pravomin-bot"; then
+      if ! out="$(remote_retry "journalctl -u pravomin-bot --since '$since' --no-pager 2>&1")"; then
         soft_fail "не удалось прочитать журнал бота"
         return 1
       fi
-      if printf '%s\n' "$out" | grep -Eq 'Traceback|dispatch error|loop error|409'; then
+      if printf '%s\n' "$out" | grep -Eq "Traceback|dispatch error|loop error|'http': 409"; then
         soft_fail "в журнале бота после запуска есть ошибки"
-        printf '%s\n' "$out" | grep -E 'Traceback|dispatch error|loop error|409' | tail -3 >&2
+        printf '%s\n' "$out" | grep -E "Traceback|dispatch error|loop error|'http': 409" | tail -3 >&2
         return 1
       fi
       ok "pravomin-bot активен, ошибок запуска нет"
@@ -321,7 +328,8 @@ bot_verify() {
 restart_bot() {
   local since
   info "перезапускаю боевого бота"
-  since="$(remote "date '+%Y-%m-%d %H:%M:%S'")" || { soft_fail "не удалось узнать время на сервере"; return 1; }
+  since="$(remote_retry "date '+%Y-%m-%d %H:%M:%S'")" || { soft_fail "не удалось узнать время на сервере"; return 1; }
+  sleep 1
   remote "systemctl restart pravomin-bot" || { soft_fail "systemctl restart pravomin-bot не выполнен"; return 1; }
   sleep 5
   bot_verify "$since" 30 || return 1
@@ -330,15 +338,15 @@ restart_bot() {
 
 # Список релизов на сервере (новые сверху).
 server_releases() {
-  remote "ls -1 '$PROD_ROOT/releases' 2>/dev/null | sort -V -r" || return 1
+  remote_retry "ls -1 '$PROD_ROOT/releases' 2>/dev/null | sort -V -r" || return 1
 }
 
 # Текущая версия прод-каталога на сервере (по симлинку). Ошибка SSH = ошибка.
 server_current_release() {
   local out
-  out="$(remote "readlink -f '$PROD_ROOT/current'")" || return 1
+  out="$(remote_retry "readlink -f '$PROD_ROOT/current'")" || return 1
   [ -n "$out" ] || return 1
-  remote "test -e '$PROD_ROOT/current'" || return 1
+  remote_retry "test -e '$PROD_ROOT/current'" || return 1
   basename "$out"
 }
 
@@ -349,11 +357,11 @@ rollback_server() {
     v*) dir="$ver" ;;
     *)  dir="v$ver" ;;
   esac
-  case "$dir" in
-    v[0-9]*.[0-9]*.[0-9]*) ;;
-    *) soft_fail "некорректная версия для отката: $ver"; return 1 ;;
-  esac
-  if ! remote "test -f '$PROD_ROOT/releases/$dir/bot/bot_gh.py' && test -f '$PROD_ROOT/releases/$dir/VERSION'"; then
+  if [[ ! "$dir" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    soft_fail "некорректная версия для отката: $ver"
+    return 1
+  fi
+  if ! remote_retry "test -f '$PROD_ROOT/releases/$dir/bot/bot_gh.py' && test -f '$PROD_ROOT/releases/$dir/VERSION'"; then
     soft_fail "на сервере нет полного релиза $dir"
     return 1
   fi

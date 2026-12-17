@@ -92,6 +92,7 @@ case "$MODE" in
     if [ -n "$(git ls-remote --tags origin "refs/tags/v$NEW")" ]; then
       die "тег v$NEW уже существует на origin — выбери следующий номер"
     fi
+    take_deploy_lock
 
     CUR="$(tr -d '[:space:]' < VERSION)"
     python3 -c '
@@ -166,6 +167,10 @@ if p(sys.argv[2]) <= p(sys.argv[1]):
     fi
     PREV_SERVER="$(server_current_release)" || die "не удалось определить текущий релиз на сервере — отказ"
     [ -n "$PREV_SERVER" ] || die "на сервере не найден текущий релиз — отказ"
+    NEW_DIR="$PROD_ROOT/releases/v$NEW"
+    if remote_retry "test -e '$NEW_DIR'"; then
+      die "каталог релиза v$NEW уже есть на сервере — выбери следующий номер или разберись вручную"
+    fi
 
     # Проверяем, что тестовый контур — это ровно текущий main.
     info "сверяю тестовый контур с main ($SHORT)"
@@ -217,13 +222,18 @@ PY
 
     rollback_after_fail() {
       local reason="$1"
+      local cur=""
       echo
       info "АВТООТКАТ ($reason): возвращаю прод на $PREV_SERVER"
       if remote_switch_link "$PROD_ROOT/releases/$PREV_SERVER" "$PROD_ROOT/current"; then
-        if remote "test -d '$PROD_ROOT/releases/$PREV_SERVER/bot'"; then
+        if remote_retry "test -d '$PROD_ROOT/releases/$PREV_SERVER/bot'"; then
           remote_switch_link "$PROD_ROOT/releases/$PREV_SERVER/bot" "$BOT_ROOT/current" || true
         fi
         restart_bot >/dev/null 2>&1 || info "бот после отката не подтвердился — проверь журнал"
+        cur="$(remote_retry "readlink -f '$PROD_ROOT/current'")" || cur=""
+        if [ "$cur" != "$NEW_DIR" ] && remote_retry "test -d '$NEW_DIR'"; then
+          remote_retry "rm -rf '$NEW_DIR'" || info "не удалось убрать новый каталог $NEW_DIR — проверь вручную"
+        fi
       else
         echo "✗ откат сервера не удался — сайт может остаться на новом релизе" >&2
       fi

@@ -19,6 +19,7 @@ for a in "$@"; do
   esac
 done
 
+take_deploy_lock
 CURRENT="$(server_current_release)"
 [ -n "$CURRENT" ] || die "не удалось определить текущий релиз на сервере"
 
@@ -34,10 +35,10 @@ case "$REF" in
   *)  DIR="v$REF" ;;
 esac
 
-remote "test -d '$PROD_ROOT/releases/$DIR'" || die "на сервере нет релиза $DIR"
+remote_retry "test -d '$PROD_ROOT/releases/$DIR'" || die "на сервере нет релиза $DIR"
 
-CUR_VER="$(remote "cat '$PROD_ROOT/current/VERSION' 2>/dev/null" || echo '?')"
-TARGET_VER="$(remote "cat '$PROD_ROOT/releases/$DIR/VERSION' 2>/dev/null" || echo '?')"
+CUR_VER="$(remote_retry "cat '$PROD_ROOT/current/VERSION' 2>/dev/null" || echo '?')"
+TARGET_VER="$(remote_retry "cat '$PROD_ROOT/releases/$DIR/VERSION' 2>/dev/null" || echo '?')"
 
 echo "сейчас в проде: v$CUR_VER ($CURRENT)"
 echo "откатываю на:   v$TARGET_VER ($DIR)"
