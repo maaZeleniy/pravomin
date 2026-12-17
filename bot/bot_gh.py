@@ -421,15 +421,9 @@ SYNC_DIRTY = {}
 
 
 def _sb_get(path):
-    if not SB_URL or not SB_KEY:
-        return []
-    try:
-        req = urllib.request.Request(SB_URL + path, headers=SB_HEADERS)
-        raw = urllib.request.urlopen(req, timeout=25, context=CTX).read().decode("utf-8", "replace")
-        data = json.loads(raw)
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
+    # states закрыта RLS для publishable-ключа; бот читает её сервисным ключом.
+    rows = _supabase_state_rest(path)
+    return rows if isinstance(rows, list) else []
 
 
 def _sb_post(path, rows):
@@ -684,11 +678,103 @@ def _merge_progress(st, row, state):
     return merged
 
 
+def _app_per_q_list(st):
+    out = []
+    for qid, pq in sorted((st.get("perQ") or {}).items()):
+        try:
+            out.append([str(qid), int(pq.get("a") or 0), int(pq.get("r") or 0),
+                        int(pq.get("w") or 0), int(pq.get("since") or 0),
+                        _time_ms(pq.get("last") or 0)])
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def _app_rounds(st):
+    out = []
+    for x in (st.get("rounds") or [])[-10:]:
+        if isinstance(x, dict):
+            out.append(copy.deepcopy(x))
+    return out
+
+
+def _app_state_from_stats(uid, st, prev_state):
+    now_ms = int(time.time() * 1000)
+    try:
+        prev_ts = int((prev_state or {}).get("ts") or 0)
+    except (TypeError, ValueError, AttributeError):
+        prev_ts = 0
+    return {
+        "v": 1,
+        "sid": "app",
+        "ts": max(now_ms, prev_ts + 1),
+        "uid": int(uid),
+        "lastActive": _time_ms(st.get("lastActive") or 0),
+        "dayStreak": int(st.get("dayStreak") or 0),
+        "lastDay": str(st.get("lastDay") or ""),
+        "resetAt": _time_ms(st.get("resetAt") or 0),
+        "rounds": _app_rounds(st),
+        "perQ": _app_per_q_list(st),
+    }
+
+
+def _norm_app_per_q(items):
+    out = []
+    for item in items if isinstance(items, list) else []:
+        try:
+            out.append([str(item[0]), int(item[1] or 0), int(item[2] or 0),
+                        int(item[3] or 0), int(item[4] or 0), _time_ms(item[5] or 0)])
+        except (TypeError, ValueError, IndexError):
+            continue
+    return sorted(out, key=lambda x: x[0])
+
+
+def _app_state_differs(proposed, remote):
+    """Сравнить значимые для прогресса поля, не реагируя на ts/порядок."""
+    if not isinstance(remote, dict):
+        return True
+    proposed_per = _norm_app_per_q(proposed.get("perQ"))
+    remote_per = _norm_app_per_q(remote.get("perQ"))
+    proposed_rounds = sorted(
+        json.dumps(x, ensure_ascii=False, sort_keys=True)
+        for x in (proposed.get("rounds") or []) if isinstance(x, dict))
+    remote_rounds = sorted(
+        json.dumps(x, ensure_ascii=False, sort_keys=True)
+        for x in (remote.get("rounds") or []) if isinstance(x, dict))
+    return (proposed_per != remote_per
+            or proposed_rounds != remote_rounds
+            or _time_ms(proposed.get("resetAt")) != _time_ms(remote.get("resetAt"))
+            or _time_ms(proposed.get("lastActive")) // 1000
+               != _time_ms(remote.get("lastActive")) // 1000
+            or int(proposed.get("dayStreak") or 0) != int(remote.get("dayStreak") or 0)
+            or str(proposed.get("lastDay") or "") != str(remote.get("lastDay") or ""))
+
+
+def _app_state_upsert_payload(uid, st, row, prev_state):
+    proposed = _app_state_from_stats(uid, st, prev_state)
+    if not _app_state_differs(proposed, prev_state):
+        return None
+    anon = row.get("anon")
+    if anon is None:
+        anon = st.get("anon")
+    return {
+        "p_uid": int(uid),
+        "p_state": proposed,
+        "p_name": str(row.get("name") or st.get("name") or "").strip()[:32],
+        "p_anon": bool(anon),
+        "p_answered": int(st.get("answered") or 0),
+        "p_correct": int(st.get("right") or 0),
+        "p_day_streak": int(st.get("dayStreak") or 0),
+        "p_last_active": _time_ms(st.get("lastActive") or 0),
+    }
+
+
 def sync_pull():
-    """Входящая синхронизация. Ответы бота остаются в bot_state."""
+    """Двусторонняя синхронизация: states ↔ bot_state."""
     if TEST_MODE:
         return
     rows = _sb_get("/rest/v1/states?select=uid,state,name,anon,answered,correct,day_streak,last_active")
+    pending = []
     for row in rows:
         try:
             uid = int(row.get("uid") or 0)
@@ -706,8 +792,15 @@ def sync_pull():
                 if merged != st:
                     user_stats(uid).update(merged)
                     save_stats()
+                st_now = user_stats(uid)
+                payload = _app_state_upsert_payload(uid, st_now, row, state)
+                if payload is not None:
+                    pending.append(payload)
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             continue
+    # Сетевую запись делаем вне блокировки, чтобы не держать обработку Telegram.
+    for payload in pending:
+        _supabase_state_rest("/rest/v1/rpc/state_upsert", method="POST", body=payload)
 
 def sync_loop():
     time.sleep(10)

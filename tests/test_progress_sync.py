@@ -122,3 +122,31 @@ class TestBotProgress(BotTestCase):
         m.TEST_MODE = True
         self.pull()
         m._sb_get.assert_not_called()
+
+    def test_bot_progress_is_published_to_app(self):
+        self.answer()
+        m._supabase_state_rest.reset_mock()
+        m._supabase_state_rest.return_value = True
+        self.pull()
+        calls = [c for c in m._supabase_state_rest.call_args_list
+                 if c.args and c.args[0] == "/rest/v1/rpc/state_upsert"]
+        self.assertEqual(len(calls), 1)
+        body = calls[0].kwargs["body"]
+        self.assertEqual(body["p_uid"], self.uid)
+        self.assertEqual(body["p_answered"], 1)
+        self.assertEqual(body["p_correct"], 1)
+        self.assertEqual(body["p_state"]["v"], 1)
+        self.assertEqual(body["p_state"]["uid"], self.uid)
+        self.assertEqual(body["p_state"]["perQ"],
+                         [[self.qid, 1, 1, 0, 1, self.now * 1000]])
+
+    def test_matching_app_state_is_not_rewritten(self):
+        self.answer()
+        proposed = m._app_state_from_stats(self.uid, m.user_stats(self.uid), self.state)
+        self.state.clear()
+        self.state.update(proposed)
+        m._supabase_state_rest.reset_mock()
+        self.pull()
+        calls = [c for c in m._supabase_state_rest.call_args_list
+                 if c.args and c.args[0] == "/rest/v1/rpc/state_upsert"]
+        self.assertEqual(calls, [])
