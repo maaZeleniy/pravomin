@@ -84,14 +84,51 @@ require_published_main() {
   return 0
 }
 
-remote() {
+remote_once() {
   ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$@"
+}
+
+remote() {
+  local attempt=1 rc
+  while [ "$attempt" -le 3 ]; do
+    if remote_once "$@"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [ "$rc" -eq 255 ] && [ "$attempt" -lt 3 ]; then
+      sleep 2
+      attempt=$((attempt + 1))
+      continue
+    fi
+    return "$rc"
+  done
+  return 255
+}
+
+# Загрузить tar-файл по ssh с повтором (stdin для каждой попытки открывается заново).
+remote_tar() {
+  local file="$1" cmd="$2" attempt=1 rc
+  while [ "$attempt" -le 3 ]; do
+    if ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$cmd" < "$file"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [ "$rc" -eq 255 ] && [ "$attempt" -lt 3 ]; then
+      sleep 2
+      attempt=$((attempt + 1))
+      continue
+    fi
+    return "$rc"
+  done
+  return 255
 }
 
 # Положить каталог на VPS: сначала во временный путь, затем атомарно в целевой.
 # Целевой путь не должен существовать.
 remote_put_tree() {
-  local src="$1" dest="$2" tmp
+  local src="$1" dest="$2" tmp tarfile
   case "$dest" in
     /srv/pravomin/*) ;;
     *) soft_fail "отказ: путь вне /srv/pravomin/: $dest"; return 1 ;;
@@ -105,11 +142,20 @@ remote_put_tree() {
     soft_fail "не удалось подготовить каталог на сервере: $dest"
     return 1
   fi
-  if ! tar -C "$src" -cf - . | remote "set -e; tar -xf - -C '$tmp'"; then
+  tarfile="$(mktemp)"
+  if ! tar -C "$src" -cf "$tarfile" .; then
+    rm -f "$tarfile"
+    remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    soft_fail "не удалось собрать архив $src"
+    return 1
+  fi
+  if ! remote_tar "$tarfile" "set -e; tar -xf - -C '$tmp'"; then
+    rm -f "$tarfile"
     remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
     soft_fail "не удалось выгрузить $src"
     return 1
   fi
+  rm -f "$tarfile"
   if ! remote "set -e; chmod -R a+rX '$tmp'; mv -T '$tmp' '$dest'"; then
     remote "rm -rf '$tmp'" >/dev/null 2>&1 || true
     soft_fail "не удалось атомарно включить $dest"
