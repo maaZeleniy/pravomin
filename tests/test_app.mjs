@@ -30,7 +30,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const VERSION = readFileSync(path.join(ROOT, "VERSION"), "utf8").trim();
 const PROD_HTML = "dist/index.html";
 const PREVIEW_HTML = "dist/preview/index.html";
-const ORIGIN = "https://maazeleniy.github.io/pravomin/";
+const ORIGIN = "https://kodeks.svodvs.ru/";
 const CATEGORIES = ["Служба и статус", "Уставы", "Денежное довольствие и выплаты", "Льготы, пенсии и жильё", "Оборона и защита информации", "Ответственность военнослужащих"];
 
 let jsdom = null;

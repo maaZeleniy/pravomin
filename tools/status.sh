@@ -1,30 +1,31 @@
 #!/usr/bin/env bash
-# Что сейчас накопилось к релизу и что в проде. Быстрый обзор для решения
-# «пора собирать пачку или ещё подождать».
+# Что сейчас накопилось к релизу и что в проде и тесте. Краткий обзор.
 # Использование: tools/status.sh
 set -euo pipefail
 source "$(dirname "$0")/_common.sh"
 
 VER="$(tr -d '[:space:]' < VERSION)"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+HEAD_SHA="$(git rev-parse --short HEAD)"
 DIRTY="$(git status --porcelain | head -20)"
 
 echo "════ СОСТОЯНИЕ ПРОЕКТА ════"
 echo "ветка:        $BRANCH"
-echo "версия main:  v$VER"
+echo "версия main:  v$VER ($HEAD_SHA)"
 if [ -n "$DIRTY" ]; then
   echo "рабочая копия: ЕСТЬ неприкоммиченные изменения"
 else
   echo "рабочая копия: чисто"
 fi
 
-release_sync
-REL_VER="$(git -C "$REL_WT" show HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || echo '?')"
-REL_SHA="$(git -C "$REL_WT" rev-parse --short HEAD)"
-echo "в release:    v$REL_VER ($REL_SHA)  ← это сейчас в проде"
+git fetch -q origin release 2>/dev/null || true
+REL_REF="origin/release"
+REL_VER="$(git show "$REL_REF:VERSION" 2>/dev/null | tr -d '[:space:]' || echo '?')"
+REL_SHA="$(git rev-parse --short "$REL_REF" 2>/dev/null || echo '?')"
+echo "в release:    v$REL_VER ($REL_SHA)"
 
-# с какого коммита main собран текущий прод
-BASE_SHA="$(git -C "$REL_WT" log -1 --format=%B | grep -oE 'main@[0-9a-f]+' | head -1 | cut -d@ -f2 || true)"
+# с какого коммита main собран текущий релиз
+BASE_SHA="$(git log -1 --format=%B "$REL_REF" 2>/dev/null | grep -oE 'main@[0-9a-f]+' | head -1 | cut -d@ -f2 || true)"
 echo
 if [ -n "$BASE_SHA" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
   N="$(git rev-list --count "${BASE_SHA}..HEAD" 2>/dev/null || echo 0)"
@@ -38,38 +39,60 @@ if [ -n "$BASE_SHA" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; the
     git diff --stat "${BASE_SHA}..HEAD" | tail -12
   fi
 else
-  echo "Связь release с main не найдена (первый релиз нового конвейера?)."
+  echo "Связь release с main не найдена."
   git log --oneline -5
 fi
 
 echo
-echo "──── последние релизы (теги release-ветки) ────"
-release_tags | head -5 | while read -r t; do
-  [ -n "$t" ] && echo "  $t  $(git -C "$REL_WT" log -1 --format='%ad %s' --date=short "$t" 2>/dev/null)"
+echo "──── релизы на сервере ────"
+CURRENT_SERVER="$(server_current_release || true)"
+echo "  активный: ${CURRENT_SERVER:-нет данных}"
+server_releases | head -8 | while read -r r; do
+  [ -n "$r" ] || continue
+  mark=" "
+  if [ "$r" = "$CURRENT_SERVER" ]; then mark="*"; fi
+  v="$(remote_retry "cat '$PROD_ROOT/releases/$r/VERSION' 2>/dev/null" || echo '?')"
+  echo "  $mark $r  (VERSION: $v)"
 done
-[ -z "$(release_tags | head -1)" ] && echo "  (тегов нового конвейера ещё нет)"
 
 echo
 echo "──── живой прод ────"
-LIVE="$(fetch_live_version "$PAGES_URL")"
-echo "  мини-апп: ${LIVE:-нет ответа}  ($PAGES_URL)"
-PREVIEW="$(fetch_live_version "$PREVIEW_URL")"
-if [ -n "$PREVIEW" ]; then
-  PREV_LOG="$(git -C "$REL_WT" log -1 --format='%h %ad %s' --date=short -- preview/ 2>/dev/null || true)"
-  echo "  превью:   v$PREVIEW  ($PREVIEW_URL)"
-  [ -n "$PREV_LOG" ] && echo "            опубликовано: $PREV_LOG"
+LIVE="$(fetch_live_version "$PROD_URL")"
+echo "  сайт:  ${LIVE:-нет ответа}  ($PROD_URL)"
+PROD_META="$(python3 -c '
+import sys, time, urllib.request
+try:
+    print(urllib.request.urlopen(sys.argv[1] + "meta.json?_=" + str(int(time.time()*1000)), timeout=15).read().decode())
+except Exception:
+    pass
+' "$PROD_URL")"
+[ -n "$PROD_META" ] && echo "  meta:  $PROD_META"
+
+echo
+echo "──── тестовый контур ────"
+META="$(fetch_test_meta)"
+if [ -n "$META" ]; then
+  echo "  meta:  $META"
+  T_SHA="$(printf '%s' "$META" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("sha",""))')"
+  T_VER="$(printf '%s' "$META" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("version",""))')"
+  echo "  сборка: v$T_VER, sha ${T_SHA:-?}  ($TEST_URL)"
+  if [ "$T_SHA" = "$(git rev-parse HEAD)" ]; then
+    echo "  ✓ тест совпадает с текущим main"
+  else
+    echo "  ! тест НЕ совпадает с текущим main — опубликуй: tools/preview.sh"
+  fi
 else
-  echo "  превью:   не опубликовано"
+  echo "  не опубликован ($TEST_URL)"
 fi
 
 echo
-echo "──── бот ────"
-gh run list --repo "$(repo_slug)" --workflow bot.yml --limit 2 \
-  --json status,conclusion,createdAt,displayTitle \
-  --jq '.[] | "  " + (.status) + " " + ((.conclusion // "")) + "  " + (.createdAt)' 2>/dev/null | head -4 \
-  || echo "  (нет данных от GitHub API)"
+echo "──── бот на VPS ────"
+remote_retry "systemctl is-active pravomin-bot 2>/dev/null | sed 's/^/  systemd: /'" || echo "  systemd: не установлен/не активен"
+remote_retry "systemctl show pravomin-bot -p ActiveEnterTimestamp --value 2>/dev/null | sed 's/^/  запущен: /'" || true
+remote_retry "cat '$BOT_ROOT/current/VERSION' 2>/dev/null | sed 's/^/  VERSION: /'" || true
 
 echo
-echo "Дальше:  tools/preview.sh  — показать тестовую сборку"
-echo "         tools/release.sh X.Y.Z \"пункты; через; точку с запятой\"  — выпустить"
+echo "Дальше:  tools/preview.sh  — опубликовать тестовую сборку текущего main"
+echo "         tools/release.sh prepare X.Y.Z \"пункты; через; точку с запятой\"  — релиз-кандидат + тест"
+echo "         tools/release.sh ship X.Y.Z --approve  — выпустить проверенный тест в прод"
 echo "         tools/check.sh     — прогнать гейт отдельно"
