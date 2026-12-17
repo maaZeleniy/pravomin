@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Telegram-бот-тренажёр «Правовой минимум ВС РФ» (GitHub Actions variant).
 
-Запускается в GitHub Actions, состояние хранится в ветке bot-state репозитория,
-токен берётся из секрета TELEGRAM_TOKEN.
+Запускается в GitHub Actions, состояние хранится в Supabase (таблица bot_state),
+токен берётся из секрета TELEGRAM_TOKEN. В BOT_TEST_MODE состояние не сохраняется.
 
 Новое в v3:
   • «проблемные» вопросы закрываются: вопрос считается разобранным,
