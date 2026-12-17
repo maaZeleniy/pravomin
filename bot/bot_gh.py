@@ -1008,6 +1008,15 @@ def reminder_text(st, problems, kind):
     return ""
 
 
+def _personal_destination(uid, chat_id):
+    """Не перенаправляем напоминания, если прямой диалог не подтверждён."""
+    return type(uid) is int and uid > 0 and type(chat_id) is int and chat_id == uid
+
+
+def _is_private(chat, uid):
+    return chat.get("type") == "private" and _personal_destination(uid, chat.get("id"))
+
+
 def reminder_loop():
     """Проверяет раз в 5 минут, кому пора напомнить."""
     time.sleep(60)
@@ -1018,7 +1027,9 @@ def reminder_loop():
                 snapshot = {k: dict(v) for k, v in STATS.items()}
             for uid_s, st in snapshot.items():
                 try:
-                    chat_id = st.get("chatId") or int(uid_s)
+                    chat_id = st.get("chatId")
+                    if not _personal_destination(int(uid_s), chat_id):
+                        continue
                     last = st.get("lastActive")
                     if not last:
                         continue
@@ -1084,7 +1095,7 @@ def dispatch(update):
     if sp:
         return handle_payment(chat_id, uid, sp)
     text = (msg.get("text") or "").strip()
-    if not text:
+    if not text or not _is_private(msg.get("chat") or {}, (msg.get("from") or {}).get("id")):
         return
     touch_activity(uid, chat_id)
     parts = text.split()
@@ -1119,6 +1130,8 @@ def on_callback(cq):
     msg_id = msg.get("message_id")
     data = cq.get("data", "") or ""
     api("answerCallbackQuery", {"callback_query_id": cq.get("id"), "text": ""})
+    if not _is_private(msg.get("chat") or {}, uid):
+        return
     touch_activity(uid, chat_id)
 
     if data.startswith("sup:"):
