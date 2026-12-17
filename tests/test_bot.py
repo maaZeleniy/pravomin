@@ -35,7 +35,7 @@ def _load_bot():
 m = _load_bot()
 
 UID = 1
-CHAT = 100
+CHAT = UID
 
 
 class FakeApi:
@@ -194,7 +194,7 @@ class BotTestCase(unittest.TestCase):
     def callback(self, data, uid=UID, chat=CHAT):
         return {"id": "cq-1", "from": {"id": uid}, "data": data,
                 "chat_instance": "ci-1",
-                "message": {"message_id": 7, "chat": {"id": chat}}}
+                "message": {"message_id": 7, "chat": {"id": chat, "type": "private"}}}
 
 
 # ============================================================== импорт банка
@@ -536,6 +536,39 @@ class TestReminders(BotTestCase):
 
 # ================================================================= диспетчер
 class TestDispatch(BotTestCase):
+    def test_statistics_and_activity_are_private(self):
+        m.dispatch(self.message("/start"))
+        known = copy.deepcopy(m.STATS)
+        self.reset_transport()
+        for kind in ("group", "supergroup", "channel", None):
+            with self.subTest(kind=kind):
+                update = self.message("/stats")
+                update["message"]["chat"] = {"id": -100, "type": kind}
+                m.dispatch(update)
+                self.assertEqual(m.STATS, known)
+                self.assertFalse(self.sent)
+
+    def test_private_context_required_for_callbacks(self):
+        for chat in ({"type": "group", "id": -100}, {"type": "private", "id": 2}, {}):
+            callback = self.callback("st")
+            callback["message"]["chat"] = chat
+            m.dispatch({"callback_query": callback})
+        self.assertFalse(m.STATS)
+        self.assertFalse(self.sent)
+        self.assertFalse(self.edited)
+        self.assertEqual(self.api.methods(), ["answerCallbackQuery"] * 3)
+
+    def test_reminder_requires_same_person(self):
+        self.assertTrue(m._personal_destination(UID, UID))
+        for previous in (None, -100, 0, 2, "1", True):
+            self.assertFalse(m._personal_destination(UID, previous))
+
+    def test_direct_message_restores_personal_route(self):
+        m.user_stats(UID)["chatId"] = -100
+        m.dispatch(self.message("/stats"))
+        self.assertEqual(m.user_stats(UID)["chatId"], UID)
+        self.assertEqual(self.sent[0][0], UID)
+
     def test_commands_send_messages(self):
         for cmd in ("/start", "/start support", "/menu", "/stats", "/progress",
                     "/support", "/help", "/start@pravovs_bot", "просто текст"):

@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
-# Общие функции релизных скриптов. Подключается через source, сама ничего не делает.
+# Общие функции релизных скриптов «Кодекса офицера».
 #
-# Модель веток:
-#   main    — исходники и разработка. Пуши сюда ничего не публикуют:
-#             GitHub Pages отдаёт ветку release, бот запускается из release.
-#   release — только собранные артефакты (index.html, bot/*, preview/).
-#             Обновляется ТОЛЬКО скриптами preview.sh / release.sh / rollback.sh.
+# Контуры:
+#   test — test.kodeks.svodvs.ru, точная сборка текущего main (флаг превью);
+#   prod — kodeks.svodvs.ru, только артефакты релиза и теги vX.Y.Z.
 #
-# Публикация всегда идёт через отдельную рабочую копию release-ветки:
-#   ../pravomin-release  (git worktree)
+# Файлы на VPS:
+#   /srv/pravomin/test/releases/<sha>-<time>/  — тестовые сборки
+#   /srv/pravomin/test/current                 — симлинк на активный тест
+#   /srv/pravomin/prod/releases/vX.Y.Z/        — релизные артефакты
+#   /srv/pravomin/prod/current                 — симлинк на активный прод
+#   /srv/pravomin/bot/current                  — симлинк на bot/ активного релиза
+#   /etc/pravomin/bot.env                      — секреты бота (600, root)
+#   systemd unit pravomin-bot                  — боевой бот
+#
+# Ветки:
+#   main    — исходники и разработка; пуш ничего не публикует.
+#   release — собранные артефакты; обновляется только скриптами.
+#   теги vX.Y.Z — на коммитах release; по ним история и GitHub Release.
 
 set -euo pipefail
 
@@ -16,50 +25,198 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 
 REL_WT="${PRAVOMIN_RELEASE_WT:-$(cd "$REPO/.." && pwd)/pravomin-release}"
-PAGES_URL="https://maazeleniy.github.io/pravomin/"
-PREVIEW_URL="https://maazeleniy.github.io/pravomin/preview/"
+PROD_URL="https://kodeks.svodvs.ru/"
+TEST_URL="https://test.kodeks.svodvs.ru/"
+SSH_TARGET="${PRAVOMIN_SSH_TARGET:-root@138.16.227.233}"
+SSH_PORT="${PRAVOMIN_SSH_PORT:-2233}"
+SSH_OPTS=(-p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20
+          -o ControlMaster=no -o ControlPath=none)
+PROD_ROOT="/srv/pravomin/prod"
+TEST_ROOT="/srv/pravomin/test"
+BOT_ROOT="/srv/pravomin/bot"
 
 die()  { echo "✗ $*" >&2; exit 1; }
 soft_fail() { echo "✗ $*" >&2; return 1; }
 info() { echo "▸ $*"; }
 ok()   { echo "✓ $*"; }
 
+CLEANUP_PATHS=()
+
+cleanup_deploy() {
+  local p
+  for p in "${CLEANUP_PATHS[@]}"; do
+    [ -n "$p" ] && rm -rf "$p" 2>/dev/null || true
+  done
+}
+
+install_cleanup_trap() {
+  trap cleanup_deploy EXIT
+}
+
+# Зарегистрировать временный путь, который нужно удалить на выходе.
+add_cleanup_path() {
+  CLEANUP_PATHS+=("$1")
+  install_cleanup_trap
+}
+
 repo_slug() {
   local u; u="$(git remote get-url origin)"
   echo "$u" | sed -E 's#.*github\.com[:/]##; s#\.git$##'
+}
+
+# Не давать двум публикациям идти одновременно.
+take_deploy_lock() {
+  if [ "${PRAVOMIN_LOCK_HELD:-0}" = "1" ]; then
+    return 0
+  fi
+  local lock="${TMPDIR:-/tmp}/pravomin-deploy.lock"
+  exec 9>"$lock" || die "не удалось открыть lock-файл $lock"
+  flock -n 9 || die "уже идёт другая публикация ($lock) — дождись её завершения"
+  export PRAVOMIN_LOCK_HELD=1
+}
+
+# Проверить, что локальный main — ровно опубликованный origin/main.
+require_published_main() {
+  local local_sha remote_sha
+  git fetch -q origin main || return 1
+  local_sha="$(git rev-parse HEAD)"
+  remote_sha="$(git rev-parse origin/main)"
+  if [ "$local_sha" != "$remote_sha" ]; then
+    soft_fail "main ($local_sha) не равен origin/main ($remote_sha) — сначала запушь main"
+    return 1
+  fi
+  return 0
+}
+
+remote() {
+  ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$@"
+}
+
+# Повтор только для чтения и заведомо идемпотентных операций.
+# Действия с неизвестным результатом (перезапуск, финальный mv) не повторяем.
+remote_retry() {
+  local attempt=1 rc
+  while [ "$attempt" -le 3 ]; do
+    if remote "$@"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [ "$rc" -eq 255 ] && [ "$attempt" -lt 3 ]; then
+      sleep 2
+      attempt=$((attempt + 1))
+      continue
+    fi
+    return "$rc"
+  done
+  return 255
+}
+
+# Загрузить tar-файл по ssh с повтором (stdin для каждой попытки открывается заново).
+remote_tar() {
+  local file="$1" cmd="$2" attempt=1 rc
+  while [ "$attempt" -le 3 ]; do
+    if ssh "${SSH_OPTS[@]}" "$SSH_TARGET" "$cmd" < "$file"; then
+      return 0
+    else
+      rc=$?
+    fi
+    if [ "$rc" -eq 255 ] && [ "$attempt" -lt 3 ]; then
+      sleep 2
+      attempt=$((attempt + 1))
+      continue
+    fi
+    return "$rc"
+  done
+  return 255
+}
+
+# Положить каталог на VPS: сначала во временный путь, затем атомарно в целевой.
+# Целевой путь не должен существовать.
+remote_put_tree() {
+  local src="$1" dest="$2" tmp tarfile
+  case "$dest" in
+    /srv/pravomin/*) ;;
+    *) soft_fail "отказ: путь вне /srv/pravomin/: $dest"; return 1 ;;
+  esac
+  if [ ! -d "$src" ]; then
+    soft_fail "нет локального каталога для выгрузки: $src"
+    return 1
+  fi
+  tmp="${dest}.incoming.$$"
+  if ! remote_retry "set -e; test ! -e '$dest'; mkdir -p '$tmp'"; then
+    soft_fail "не удалось подготовить каталог на сервере: $dest"
+    return 1
+  fi
+  tarfile="$(mktemp)"
+  add_cleanup_path "$tarfile"
+  if ! tar -C "$src" -cf "$tarfile" .; then
+    rm -f "$tarfile"
+    remote_retry "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    soft_fail "не удалось собрать архив $src"
+    return 1
+  fi
+  if ! remote_tar "$tarfile" "set -e; tar -xf - -C '$tmp'"; then
+    rm -f "$tarfile"
+    remote_retry "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    soft_fail "не удалось выгрузить $src"
+    return 1
+  fi
+  rm -f "$tarfile"
+  if ! remote "set -e; chmod -R a+rX '$tmp'; mv -T '$tmp' '$dest'"; then
+    remote_retry "rm -rf '$tmp'" >/dev/null 2>&1 || true
+    soft_fail "не удалось атомарно включить $dest"
+    return 1
+  fi
+  return 0
+}
+
+# Атомарно переключить симлинк через временное имя.
+remote_switch_link() {
+  local target="$1" link="$2"
+  case "$link" in
+    /srv/pravomin/*) ;;
+    *) soft_fail "отказ: симлинк вне /srv/pravomin/: $link"; return 1 ;;
+  esac
+  case "$target" in
+    /srv/pravomin/*) ;;
+    *) soft_fail "отказ: цель симлинка вне /srv/pravomin/: $target"; return 1 ;;
+  esac
+  if ! remote_retry "set -e; ln -sfn '$target' '$link.next'; mv -Tf '$link.next' '$link'"; then
+    soft_fail "не удалось переключить симлинк $link"
+    return 1
+  fi
+  return 0
 }
 
 # Рабочая копия release-ветки. Создаётся один раз.
 ensure_rel_wt() {
   if [ ! -e "$REL_WT/.git" ]; then
     info "создаю worktree release → $REL_WT"
-    git worktree add --force "$REL_WT" release >/dev/null
+    git worktree add --force "$REL_WT" release >/dev/null || return 1
   fi
+  return 0
 }
 
-# Привести release-ветку к origin.
+# Привести release-ветку к origin (любая ошибка — явный отказ).
 release_sync() {
-  ensure_rel_wt
-  git -C "$REL_WT" fetch -q --tags origin 2>/dev/null || true
-  git -C "$REL_WT" checkout -q release 2>/dev/null || true
-  git -C "$REL_WT" reset -q --hard origin/release 2>/dev/null \
-    || die "не удалось синхронизировать release-ветку (origin/release не найден?)"
+  ensure_rel_wt || { soft_fail "не удалось создать worktree release"; return 1; }
+  git -C "$REL_WT" fetch -q --tags origin || { soft_fail "не удалось получить origin"; return 1; }
+  git -C "$REL_WT" checkout -q release || { soft_fail "не удалось перейти на release"; return 1; }
+  git -C "$REL_WT" reset -q --hard origin/release || { soft_fail "не удалось сбросить release к origin/release"; return 1; }
+  if [ "$(git -C "$REL_WT" rev-parse --abbrev-ref HEAD)" != "release" ]; then
+    soft_fail "worktree release не на ветке release"
+    return 1
+  fi
+  return 0
 }
 
-# Разложить dist/ в рабочую копию release: там остаются ТОЛЬКО артефакты,
-# каталог preview/ сохраняется от прошлой публикации.
+# Разложить dist/ в рабочую копию release: там остаются ТОЛЬКО артефакты.
 stage_dist() {
-  local wt="$REL_WT" keep
-  keep="$(mktemp -d)"
-  [ -d "$wt/preview" ] && cp -a "$wt/preview" "$keep/"
+  local wt="$REL_WT"
   ( cd "$wt" && git clean -fdxq && git rm -rq --ignore-unmatch . ) >/dev/null 2>&1 || true
   find "$wt" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + 2>/dev/null || true
   cp -a "$REPO/dist/." "$wt/"
-  if [ -d "$keep/preview" ]; then
-    rm -rf "$wt/preview"
-    cp -a "$keep/preview" "$wt/preview"
-  fi
-  rm -rf "$keep"
 }
 
 # Закоммитить release-ветку (без пуша). $1 — сообщение. Возвращает 1, если нечего коммитить.
@@ -67,27 +224,6 @@ commit_release() {
   local msg="$1"
   ( cd "$REL_WT" && git add -A && git commit -q -m "$msg" ) && return 0
   return 1
-}
-
-# Дождаться, пока GitHub Pages соберёт последний пуш. $1 — таймаут, сек.
-pages_wait() {
-  local max="${1:-360}" t0 slug json status
-  slug="$(repo_slug)"
-  t0="$(date +%s)"
-  info "жду сборку GitHub Pages (до ${max}s)…"
-  while :; do
-    json="$(gh api "repos/$slug/pages/builds/latest" 2>/dev/null || echo '{}')"
-    status="$(printf '%s' "$json" | python3 -c \
-      'import json,sys;print(json.load(sys.stdin).get("status",""))' 2>/dev/null || true)"
-    case "$status" in
-      built)   ok "Pages собран"; return 0 ;;
-      errored) soft_fail "GitHub Pages: ошибка сборки (репозиторий → Settings → Pages)"; return 1 ;;
-    esac
-    if [ $(( $(date +%s) - t0 )) -ge "$max" ]; then
-      soft_fail "Pages не собрался за ${max}s (статус: ${status:-нет ответа})"; return 1
-    fi
-    sleep 10
-  done
 }
 
 # Достать APP_VERSION с живого URL. $1 — URL. Печатает версию или "".
@@ -109,108 +245,136 @@ print(m.group(1) if m else "", end="")
 
 # Ждать, пока на живом URL появится нужная версия. $1 — версия, $2 — URL, $3 — таймаут.
 wait_live_version() {
-  local want="$1" url="${2:-$PAGES_URL}" max="${3:-480}" t0 got
+  local want="$1" url="${2:-$PROD_URL}" max="${3:-120}" t0 got
   t0="$(date +%s)"
   info "проверяю живой URL ($url): ожидаю v$want"
   while :; do
     got="$(fetch_live_version "$url")"
-    if [ "$got" = "$want" ]; then ok "в проде v$want"; return 0; fi
+    if [ "$got" = "$want" ]; then ok "живой URL отдаёт v$want"; return 0; fi
     if [ $(( $(date +%s) - t0 )) -ge "$max" ]; then
-      soft_fail "в проде не появилась v$want за ${max}s (сейчас: ${got:-нет ответа})"
+      soft_fail "на живом URL не появилась v$want за ${max}s (сейчас: ${got:-нет ответа})"
       return 1
     fi
-    sleep 10
+    sleep 3
   done
 }
 
-# ---- бот ------------------------------------------------------------------
-
-bot_active_runs() {
-  local slug; slug="$(repo_slug)"
-  gh run list --repo "$slug" --workflow bot.yml --limit 10 \
-    --json databaseId,status --jq \
-    '.[] | select(.status=="in_progress" or .status=="queued" or .status=="pending") | .databaseId' 2>/dev/null || true
+# meta.json тестового контура (JSON одной строкой). Пусто, если не открылся.
+fetch_test_meta() {
+  python3 -c '
+import sys, time, urllib.request
+url = sys.argv[1] + "meta.json?_=" + str(int(time.time() * 1000))
+try:
+    print(urllib.request.urlopen(url, timeout=30).read().decode("utf-8", "replace"), end="")
+except Exception:
+    sys.exit(0)
+' "$TEST_URL"
 }
 
-# Отменить текущий прогон бота (релиз перезапускает его на новом коде).
-bot_cancel_active() {
-  local ids id t0; ids="$(bot_active_runs)"
-  if [ -z "$ids" ]; then info "активных прогонов бота нет"; return 0; fi
-  for id in $ids; do
-    info "отменяю прогон бота $id (релиз перезапустит его на новом коде)"
-    gh run cancel "$id" --repo "$(repo_slug)" >/dev/null 2>&1 || true
-  done
+# ---- VPS: тест и прод -------------------------------------------------------
+
+deploy_test() {
+  local stage="$1" sha="$2" ver="$3" rid dest
+  rid="${sha:0:12}-$(date +%Y%m%d%H%M%S)"
+  dest="$TEST_ROOT/releases/$rid"
+  info "выкладываю тестовую сборку v$ver ($sha) → $dest"
+  remote_put_tree "$stage" "$dest" || return 1
+  remote_switch_link "$dest" "$TEST_ROOT/current" || return 1
+  ok "тестовый контур переключён"
+  return 0
+}
+
+# Выложить релиз в прод и переключить прод-сайт и бота. Путь версии уникален.
+deploy_prod() {
+  local stage="$1" ver="$2" dest
+  dest="$PROD_ROOT/releases/v$ver"
+  info "выкладываю релиз v$ver → $dest"
+  remote_retry "mkdir -p '$BOT_ROOT'" || return 1
+  remote_put_tree "$stage" "$dest" || return 1
+  remote_switch_link "$dest" "$PROD_ROOT/current" || return 1
+  remote_switch_link "$dest/bot" "$BOT_ROOT/current" || return 1
+  ok "прод-сайт и каталог бота переключены на $dest"
+  return 0
+}
+
+# Проверить, что боевой бот жив и в журнале после рестарта нет явных ошибок.
+bot_verify() {
+  local since="${1:-}" max="${2:-30}" t0 out
+  [ -n "$since" ] || { soft_fail "bot_verify: не передано время старта"; return 1; }
   t0="$(date +%s)"
-  while [ -n "$(bot_active_runs)" ]; do
-    [ $(( $(date +%s) - t0 )) -ge 120 ] && { info "прогоны не отменились за 120s, продолжаю"; return 0; }
-    sleep 5
-  done
-}
-
-# Запустить бота на свежем release и проверить, что он живой.
-# Успех = smoke-шаг завершился успешно (бот прожил 90 секунд и не упал).
-bot_canary() {
-  local slug t0 id run_status jobs_json verdict
-  slug="$(repo_slug)"
-  bot_cancel_active
-  info "запускаю бота на релизном коде"
-  gh workflow run bot.yml --repo "$slug" >/dev/null
-  t0="$(date +%s)"; id=""
-  while [ -z "$id" ] || [ "$id" = "None" ]; do
-    id="$(gh run list --repo "$slug" --workflow bot.yml --limit 1 \
-          --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
-    if [ $(( $(date +%s) - t0 )) -ge 180 ]; then
-      soft_fail "новый прогон бота не появился за 180s"; return 1
-    fi
-    [ -n "$id" ] && [ "$id" != "None" ] && break
-    sleep 8
-  done
-  info "прогон бота $id, жду smoke-шага (бот должен прожить 90 секунд)…"
-  t0="$(date +%s)"
+  info "проверяю боевого бота (systemd)"
   while :; do
-    jobs_json="$(gh api "repos/$slug/actions/runs/$id/jobs" 2>/dev/null || echo '{"jobs":[]}')"
-    verdict="$(printf '%s' "$jobs_json" | python3 -c '
-import json, sys
-d = json.load(sys.stdin)
-for job in d.get("jobs", []):
-    for s in job.get("steps", []):
-        if "Smoke" in (s.get("name") or "") and s.get("conclusion"):
-            print("SMOKE_" + str(s["conclusion"]).upper()); sys.exit(0)
-    if job.get("conclusion"):
-        print("JOB_" + str(job["conclusion"]).upper()); sys.exit(0)
-print("WAIT")
-' 2>/dev/null || echo 'WAIT')"
-    case "$verdict" in
-      SMOKE_SUCCESS) ok "бот стартовал на релизном коде"; return 0 ;;
-      SMOKE_FAILURE|SMOKE_CANCELLED|JOB_FAILURE|JOB_CANCELLED|JOB_TIMED_OUT|JOB_STARTUP_FAILURE)
-        echo "✗ бот не стартовал ($verdict); лог: gh run view $id --repo $slug --log" >&2
-        return 1 ;;
-    esac
-    [ $(( $(date +%s) - t0 )) -ge 600 ] && { echo "✗ smoke бота не завершился за 600s" >&2; return 1; }
-    sleep 12
+    if remote_retry "systemctl is-active --quiet pravomin-bot"; then
+      if ! out="$(remote_retry "journalctl -u pravomin-bot --since '$since' --no-pager 2>&1")"; then
+        soft_fail "не удалось прочитать журнал бота"
+        return 1
+      fi
+      if printf '%s\n' "$out" | grep -Eq "Traceback|dispatch error|loop error|'http': 409"; then
+        soft_fail "в журнале бота после запуска есть ошибки"
+        printf '%s\n' "$out" | grep -E "Traceback|dispatch error|loop error|'http': 409" | tail -3 >&2
+        return 1
+      fi
+      ok "pravomin-bot активен, ошибок запуска нет"
+      return 0
+    fi
+    if [ $(( $(date +%s) - t0 )) -ge "$max" ]; then
+      soft_fail "pravomin-bot не активен за ${max}s"
+      return 1
+    fi
+    sleep 2
   done
 }
 
-# ---- откат ----------------------------------------------------------------
+restart_bot() {
+  local since
+  info "перезапускаю боевого бота"
+  since="$(remote_retry "date '+%Y-%m-%d %H:%M:%S'")" || { soft_fail "не удалось узнать время на сервере"; return 1; }
+  sleep 1
+  remote "systemctl restart pravomin-bot" || { soft_fail "systemctl restart pravomin-bot не выполнен"; return 1; }
+  sleep 5
+  bot_verify "$since" 30 || return 1
+  return 0
+}
 
-# Откатить release-ветку на указанный ref (тег/коммит) и перезапустить всё.
-rollback_to() {
-  local ref="$1" want
-  [ -n "$ref" ] || die "нужен ref для отката"
-  release_sync
-  git -C "$REL_WT" reset -q --hard "$ref"
-  info "откатываю release → $ref ($(git -C "$REL_WT" rev-parse --short HEAD))"
-  git -C "$REL_WT" push -q -f origin release
-  pages_wait 360 || true
-  want="$(git -C "$REL_WT" show HEAD:VERSION 2>/dev/null | tr -d '[:space:]' || true)"
-  [ -n "$want" ] && wait_live_version "$want" "$PAGES_URL" 480 || true
-  bot_canary || true
-  ok "откат выполнен: v${want:-?}"
+# Список релизов на сервере (новые сверху).
+server_releases() {
+  remote_retry "ls -1 '$PROD_ROOT/releases' 2>/dev/null | sort -V -r" || return 1
+}
+
+# Текущая версия прод-каталога на сервере (по симлинку). Ошибка SSH = ошибка.
+server_current_release() {
+  local out
+  out="$(remote_retry "readlink -f '$PROD_ROOT/current'")" || return 1
+  [ -n "$out" ] || return 1
+  remote_retry "test -e '$PROD_ROOT/current'" || return 1
+  basename "$out"
+}
+
+# Откатить прод на уже выложенную версию (только сервер, без git-истории).
+rollback_server() {
+  local ver="$1" dir
+  case "$ver" in
+    v*) dir="$ver" ;;
+    *)  dir="v$ver" ;;
+  esac
+  if [[ ! "$dir" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    soft_fail "некорректная версия для отката: $ver"
+    return 1
+  fi
+  if ! remote_retry "test -f '$PROD_ROOT/releases/$dir/bot/bot_gh.py' && test -f '$PROD_ROOT/releases/$dir/VERSION'"; then
+    soft_fail "на сервере нет полного релиза $dir"
+    return 1
+  fi
+  remote_switch_link "$PROD_ROOT/releases/$dir" "$PROD_ROOT/current" || return 1
+  remote_switch_link "$PROD_ROOT/releases/$dir/bot" "$BOT_ROOT/current" || return 1
+  ok "прод-файлы переключены на $dir"
+  restart_bot || return 1
+  return 0
 }
 
 # Release-теги, новые сверху.
 release_tags() {
-  ensure_rel_wt
+  ensure_rel_wt || return 1
   git -C "$REL_WT" fetch -q --tags origin 2>/dev/null || true
   git -C "$REL_WT" tag -l 'v*' --sort=-v:refname
 }
