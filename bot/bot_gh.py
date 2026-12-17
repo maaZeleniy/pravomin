@@ -489,40 +489,20 @@ def _gh_issue(method, path, payload=None):
         return None
 
 
-FB_KIND = {"question": "вопрос", "change": "предложение", "disagree": "несогласие с ответом"}
-
-
-def _fb_issue_body(r):
-    lines = ["**Тип:** " + FB_KIND.get(r.get("kind"), "отзыв")]
-    if r.get("question_id"):
-        lines += ["**Вопрос:** " + str(r.get("question_id") or "") + " — " + str(r.get("question_text") or ""),
-                  "**Выбранный ответ:** " + str(r.get("selected") or "—"),
-                  "**Верный ответ:** " + str(r.get("correct") or "—")]
-    lines += ["", "**Текст отзыва:**", "", str(r.get("text") or ""), "",
-              "_Автор скрыт — данные хранятся в Supabase. Отзыв из приложения._"]
-    return "\n".join(lines)
-
-
 def feedback_sync():
     if TEST_MODE or not SB_URL or not (os.environ.get("SUPABASE_SECRET") or ""):
         return
-    # новые отзывы -> обезличенные GitHub issues
-    rows = _fb_rest("/rest/v1/feedback?select=id,kind,text,question_id,question_text,selected,correct"
-                    "&status=eq.new&order=created_at.asc&limit=5")
-    for r in rows if isinstance(rows, list) else []:
-        title = "[отзыв] " + FB_KIND.get(r.get("kind"), "отзыв")
-        if r.get("question_id"):
-            title += " · " + str(r["question_id"])
-        num = _gh_issue("POST", "issues", {"title": title, "body": _fb_issue_body(r)})
-        if isinstance(num, dict) and num.get("number"):
-            _fb_rest("/rest/v1/feedback?id=eq.%s" % r["id"], method="PATCH",
-                     body={"status": "triage", "issue_number": num["number"]},
-                     prefer="return=minimal")
+    # Новые отзывы — только для ручного разбора. Не запрашиваем свободный
+    # текст и ответы: даже без полей профиля они могут содержать личные данные.
     # исправленные/отклонённые -> уведомить автора и закрыть issue
     rows = _fb_rest("/rest/v1/feedback?select=id,uid,status,version,issue_number"
                     "&status=in.(fixed,rejected)&notified=eq.false&limit=5")
     for r in rows if isinstance(rows, list) else []:
-        ver = r.get("version") or APP_VERSION
+        if r.get("status") not in ("fixed", "rejected"):
+            continue
+        ver = str(r.get("version") or APP_VERSION)
+        if ver.count(".") != 2 or not all(v.isascii() and v.isdigit() for v in ver.split(".")):
+            ver = APP_VERSION
         if r.get("status") == "fixed":
             text = ("✅ <b>Спасибо за отзыв!</b>\n\nМы проверили и исправили в версии %s. "
                     "Спасибо, что помогаешь делать тренажёр точнее." % ver)
@@ -541,7 +521,7 @@ def feedback_sync():
             except Exception:
                 pass
         num = r.get("issue_number")
-        if num:
+        if type(num) is int and num > 0:
             _gh_issue("POST", "issues/%s/comments" % num, {"body": issue_note})
             _gh_issue("PATCH", "issues/%s" % num, {"state": "closed"})
         _fb_rest("/rest/v1/feedback?id=eq.%s" % r["id"], method="PATCH",
